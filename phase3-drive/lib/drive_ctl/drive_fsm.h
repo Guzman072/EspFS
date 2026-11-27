@@ -15,7 +15,7 @@ enum class FaultReason : uint8_t {
     DRIVER_FAULT,    // 20A5h／20A6h 非 0（detail 為故障碼）
     COMM_ERROR,      // TIMEOUT、CRC、例外回應等（detail 為 Status）
     WRITE_MISMATCH,  // 寫入回應與請求不符
-    OVERSPEED,       // 實際速度超過指令上限 × kOverspeedFactor（detail 為 0.1 r/min 的絕對值）
+    OVERSPEED,       // 實際速度超過當前 CH3 的最大外輪指令 × kOverspeedFactor（detail 為 0.1 r/min 的絕對值）
     REJECTED,        // 任何 REJECTED_*（detail 為 Status）
     TX_FAIL,         // transport 沒寫完整個封包
 };
@@ -111,7 +111,7 @@ private:
     void doFault(FaultReason reason, uint32_t detail);
     void faultFromStatus(Status s);
     bool readOne(uint16_t addr, uint16_t& value);
-    // strictSafety
+    // CH3 與 strictSafety 的通道檢查
     bool channelsInRange(int* badChannel = nullptr, unsigned* badValue = nullptr);
     bool bootStop();                 // (b)；false＝已進入 LATCHED
     bool rewriteOfflineBeforeArm();  // (a)；false＝不解鎖（已停用或已 LATCHED）

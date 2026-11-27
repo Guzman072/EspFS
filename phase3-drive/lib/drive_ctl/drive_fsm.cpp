@@ -142,7 +142,7 @@ void DriveFsm::updateRemoteFlags(uint32_t now) {
         centerValid_ = false;
         return;
     }
-    if (cfg_.strictSafety && !channelsInRange()) {
+    if (!channelsInRange()) {
         centerValid_ = false;  // 範圍外的值不算中位，也不算「看過 SWA 關閉」
         return;
     }
@@ -296,7 +296,7 @@ void DriveFsm::doDisarmed(uint32_t now) {
     if (cfg_.steerCh < 0) updateRemoteFlags(now);
     if (!enabled_ || cfg_.armCh < 0 || cfg_.throttleCh < 0) return;
 
-    if (cfg_.strictSafety && remote_.status() == RemoteStatus::RECEIVING) {
+    if (remote_.status() == RemoteStatus::RECEIVING) {
         int ch = -1;
         unsigned v = 0;
         if (!channelsInRange(&ch, &v)) {
@@ -412,15 +412,13 @@ void DriveFsm::doArmed(uint32_t now) {
     const bool recv = remote_.status() == RemoteStatus::RECEIVING;
     const bool armOn = recv && remote_.channel(cfg_.armCh) >= cfg_.armOnThreshold;
     if (!recv || !armOn) return doDisarm(recv);  // SWA 關或 STALE（WAITING 也視為沒有資料）
-    if (cfg_.strictSafety) {
-        int ch = -1;
-        unsigned v = 0;
-        if (!channelsInRange(&ch, &v)) {
-            char text[80];
-            std::snprintf(text, sizeof text, "# DISARM reason=CH_OUT_OF_RANGE CH%d=%u", ch + 1, v);
-            out_.line(text);
-            return doDisarm(false);  // 與 STALE 相同：必須再看過 SWA 關閉才能重新解鎖
-        }
+    int ch = -1;
+    unsigned v = 0;
+    if (!channelsInRange(&ch, &v)) {
+        char text[80];
+        std::snprintf(text, sizeof text, "# DISARM reason=CH_OUT_OF_RANGE CH%d=%u", ch + 1, v);
+        out_.line(text);
+        return doDisarm(false);  // 與 STALE 相同：必須再看過 SWA 關閉才能重新解鎖
     }
 
     link_.setLogAll(armedTicks_ % kLogEveryNthTick == 0);
@@ -481,8 +479,8 @@ void DriveFsm::doArmed(uint32_t now) {
     uint16_t fb[4];
     s = link_.read(0x20AB, 4, fb, kWriteMaxAttempts);  // 速度（左右）與轉矩（左右）
     if (s != Status::OK) return faultFromStatus(s);
-    const int limit01 = overspeedLimit01(cfg_.speedLimitRpm);
-    // 方向換成「油門往上為正」之後取絕對值：任何方向超過「上限 × kOverspeedFactor」都算超速，正負號不影響判斷
+    const int limit01 = overspeedLimit01(knobRpm, cfg_.speedLimitRpm);
+    // 同一週期用當前 CH3 檢查兩輪實速，降檔後的剩餘輪速也適用新門檻。
     const int vl = absInt(normalizedVelocity01(fb[0], cfg_.leftSign));
     const int vr = absInt(normalizedVelocity01(fb[1], cfg_.rightSign));
     if (vl > limit01 || vr > limit01) return doFault(FaultReason::OVERSPEED, static_cast<uint32_t>(vl > vr ? vl : vr));
@@ -534,11 +532,11 @@ void DriveFsm::sampleStop(uint32_t now) {
     }
 }
 
-// (c) 用到的通道（油門、SWA、轉向）都要在 kChannelValidMin–kChannelValidMax 內。
+// CH3 一律檢查，strictSafety (c) 另檢查油門、SWA、轉向。
 bool DriveFsm::channelsInRange(int* badChannel, unsigned* badValue) {
-    const int channels[] = {cfg_.throttleCh, cfg_.armCh, cfg_.steerCh};
+    const int channels[] = {cfg_.throttleCh, cfg_.armCh, cfg_.steerCh, kSpeedKnobChannel};
     for (int ch : channels) {
-        if (ch < 0) continue;
+        if (ch < 0 || (!cfg_.strictSafety && ch != kSpeedKnobChannel)) continue;
         const int v = static_cast<int>(remote_.channel(ch));
         if (v < kChannelValidMin || v > kChannelValidMax) {
             if (badChannel) *badChannel = ch;

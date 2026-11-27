@@ -1,4 +1,5 @@
 #include <unity.h>
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include "speed.h"
@@ -42,7 +43,7 @@ static void test_throttle_mapping() {
 static void test_speed_knob_mapping_is_linear_and_clamped() {
     struct Case { int raw; float rpm; };
     const Case cases[] = {{0, 30}, {999, 30}, {1000, 30}, {1001, 30.06f}, {1250, 45},
-                          {1500, 60}, {1750, 75}, {1999, 89.94f}, {2000, 90}, {2001, 90}};
+                          {1500, 60}, {1750, 75}, {1999, 89.94f}, {2000, 90}, {2001, 90}, {65535, 90}};
     for (const auto& c : cases) {
         TEST_ASSERT_FLOAT_WITHIN(0.001f, c.rpm, speedKnobToRpm(c.raw));
     }
@@ -108,11 +109,18 @@ static void test_slew_clamps_target_and_resets() {
     TEST_ASSERT_EQUAL_FLOAT(0.0f, s.value());
     TEST_ASSERT_EQUAL_FLOAT(0.0f, s.step(0.0f, 0));
 }
-static void test_overspeed_threshold_is_derived_from_limit_and_factor() {
-    TEST_ASSERT_EQUAL_INT(1200, overspeedLimit01(kSpeedLimitRpm));  // 100 × 1.2 × 10
-    TEST_ASSERT_EQUAL_INT(1080, overspeedLimit01(90.0f));
-    TEST_ASSERT_EQUAL_INT(360, overspeedLimit01(30.0f));
-    TEST_ASSERT_EQUAL_INT(static_cast<int>(std::lround(kSpeedLimitRpm * kOverspeedFactor * 10.0f)), overspeedLimit01(kSpeedLimitRpm));
+static void test_overspeed_threshold_tracks_knob_and_caps_outer_wheel() {
+    struct Case { int ch3, threshold01; };
+    const Case cases[] = {{1000, 540}, {1010, 550}, {1500, 1080},
+                          {1611, 1199}, {1612, 1200}, {2000, 1200}};
+    for (const auto& c : cases) {
+        TEST_ASSERT_EQUAL_INT(c.threshold01, overspeedLimit01(speedKnobToRpm(c.ch3), kSpeedLimitRpm));
+    }
+    for (int ch3 = 1000; ch3 <= 2000; ++ch3) {
+        const int expected = std::min(1200, 540 + (ch3 - 1000) * 108 / 100);
+        TEST_ASSERT_EQUAL_INT(expected, overspeedLimit01(speedKnobToRpm(ch3), kSpeedLimitRpm));
+    }
+    TEST_ASSERT_EQUAL_INT(960, overspeedLimit01(90.0f, 80.0f));
 }
 static void test_constants_are_the_agreed_defaults() {
     TEST_ASSERT_EQUAL_FLOAT(100.0f, kSpeedLimitRpm);
@@ -141,6 +149,6 @@ void run_speed_tests() {
     RUN_TEST(test_slew_rises_linearly_at_3_rpm_per_50ms_to_limit);
     RUN_TEST(test_slew_decelerates_at_same_rate_and_handles_reverse);
     RUN_TEST(test_slew_clamps_target_and_resets);
-    RUN_TEST(test_overspeed_threshold_is_derived_from_limit_and_factor);
+    RUN_TEST(test_overspeed_threshold_tracks_knob_and_caps_outer_wheel);
     RUN_TEST(test_constants_are_the_agreed_defaults);
 }

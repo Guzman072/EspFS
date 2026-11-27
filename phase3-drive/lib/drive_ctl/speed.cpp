@@ -2,6 +2,10 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+constexpr float kArcOuterRatio = 1.5f;
+}
+
 bool validResolution(int d) { return d >= 1 && d <= 10; }
 
 int16_t rpmToRaw(float rpm, int d) {
@@ -13,7 +17,11 @@ int16_t rpmToRaw(float rpm, int d) {
 
 int16_t limitRawFor(int d) { return rpmToRaw(kSpeedLimitRpm, d); }
 
-int overspeedLimit01(float limitRpm) { return static_cast<int>(std::lround(limitRpm * kOverspeedFactor * 10.0f)); }
+int overspeedLimit01(float knobRpm, float limitRpm) {
+    const float cap = std::min(limitRpm, kSpeedLimitRpm);
+    const float peak = std::min(cap, kArcOuterRatio * knobRpm);
+    return static_cast<int>(peak * kOverspeedFactor * 10.0f);
+}
 
 static float channelRatio(int value, int deadband, int fullOffset) {
     const int offset = value - kIbusCenter;
@@ -49,7 +57,7 @@ WheelTargets mixWheelTargets(float throttleRpm, float steer, float knobRpm, floa
     const bool arc = throttleRpm == 0.0f;
     const SteerMode mode = arc ? SteerMode::Arc : SteerMode::Single;
     const float inner = capWheel(arc ? knobRpm * s : throttleRpm * (1.0f - s));
-    const float outer = capWheel(arc ? 1.5f * knobRpm * s : throttleRpm);
+    const float outer = capWheel(arc ? kArcOuterRatio * knobRpm * s : throttleRpm);
     return steer < 0.0f ? WheelTargets{inner, outer, mode} : WheelTargets{outer, inner, mode};
 }
 

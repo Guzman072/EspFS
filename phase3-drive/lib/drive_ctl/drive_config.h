@@ -14,7 +14,7 @@ constexpr int kDeadband = 40;                               // i-BUS 計數，�
 constexpr int kIbusCenter = 1500;
 constexpr int kIbusHalfRange = 500;                         // 1000–2000
 constexpr int kArmOnThreshold = 1700;                       // SWA 視為打開的門檻，設計預設
-// 通道值的有效範圍（strictSafety 用，DESIGN.md §12）：i-BUS 標準範圍 1000–2000，超出就視為資料異常。
+// i-BUS 有效範圍 1000–2000，用於 CH3 與 strictSafety 的通道檢查。
 constexpr int kChannelValidMin = kIbusCenter - kIbusHalfRange;  // 1000
 constexpr int kChannelValidMax = kIbusCenter + kIbusHalfRange;  // 2000
 // 左右方向正負號（T3/T4 實測，2026-11-23）：左輪方向正確、右輪相反 → 右輪取反。
@@ -50,6 +50,6 @@ constexpr uint16_t kOfflineWriteMs = 500;                   // 開機若 2000h �
 static_assert(kOfflineWriteMs >= kOfflineMinMs && kOfflineWriteMs <= kOfflineMaxMs, "kOfflineWriteMs 必須在白名單內");
 
 // 故障判斷
-// 實際速度超過「指令上限 × 倍數」就視為超速。門檻由 overspeedLimit01 推導。
+// 實際速度超過「當前 CH3 的最大外輪指令 × 倍數」就視為超速。
 constexpr float kOverspeedFactor = 1.2f;
 constexpr int kTorqueStopLimit01A = 30;                     // 3.0 A：懸空測試的手動停止條件（單位 0.1 A），程式只顯示不強制

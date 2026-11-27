@@ -706,12 +706,12 @@ static void test_write_mismatch_stops() {
     g->run(100);
     expectLatchedAfterEmergency(*g, mark, FaultReason::WRITE_MISMATCH);
 }
-// 超速門檻＝上限 100 × 1.2 ＝ 120.0 r/min（1200，單位 0.1 r/min）：1200 不超速、1201 超速。
+// CH3 預設 1500，L=60，最大外輪指令 90，超速門檻 108.0 r/min。
 static void test_overspeed_over_limit_factor_stops_and_boundary_does_not() {
     {
         auto g = armedRig();
-        g->d.actualVelL = 1200;  // 120.0 r/min＝上限 100 的 1.2 倍，不超過
-        g->d.actualVelR = -1200;
+        g->d.actualVelL = 1080;
+        g->d.actualVelR = -1080;
         g->run(300);
         TEST_ASSERT_EQUAL(DriveState::ARMED, g->fsm.state());
     }
@@ -719,10 +719,10 @@ static void test_overspeed_over_limit_factor_stops_and_boundary_does_not() {
         auto g = armedRig();
         g->run(100);
         const size_t mark = g->t.writes.size();
-        (side == 0 ? g->d.actualVelL : g->d.actualVelR) = side == 0 ? 1201 : -1201;
+        (side == 0 ? g->d.actualVelL : g->d.actualVelR) = side == 0 ? 1081 : -1081;
         g->run(100);
         expectLatchedAfterEmergency(*g, mark, FaultReason::OVERSPEED);
-        TEST_ASSERT_EQUAL_UINT32(1201, g->fsm.faultDetail());
+        TEST_ASSERT_EQUAL_UINT32(1081, g->fsm.faultDetail());
     }
 }
 static void test_rejected_request_stops_and_emergency_still_goes_out() {
@@ -974,21 +974,62 @@ static void test_arc_turns_mirror_at_full_and_half_throw_and_cap_each_wheel() {
 #endif
 }
 
-static void test_speed_knob_clamps_in_strict_safety() {
-    auto cfg = steeringConfig();
-    cfg.strictSafety = true;
-    Rig g(cfg);
-    g.bootOnly();
-    g.unlockViaSwitch();
-    g.r.ch[kSteer] = 1100;
-    struct Case { uint16_t raw; int inner, outer; };
-    const Case cases[] = {{0, 30, 45}, {999, 30, 45}, {1000, 30, 45}, {1500, 60, 90},
-                          {2000, 90, 100}, {2001, 90, 100}, {65535, 90, 100}};
-    for (const auto& c : cases) {
-        g.r.ch[kSpeedKnobChannel] = c.raw;
-        g.run(2000);
-        TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
-        expectSteeringTarget(g, (c.inner - c.outer) * 0.5f, c.inner, c.outer, c.inner, -c.outer);
+static void test_invalid_speed_knob_disarms_without_using_a_higher_threshold() {
+    for (bool strict : {false, true}) {
+        auto cfg = steeringConfig();
+        cfg.strictSafety = strict;
+        for (uint16_t raw : {0, 999, 2001, 65535}) {
+            Rig g(cfg);
+            g.bootOnly();
+            g.r.ch[kSpeedKnobChannel] = 1000;
+            g.unlockViaSwitch();
+            g.r.ch[kSteer] = 1900;
+            g.d.actualVelL = 540;  // 低檔的回授邊界
+            g.run(1200);
+            TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
+
+            const auto logMark = g.log.lines.size();
+            const auto frameMark = g.t.writes.size();
+            g.r.ch[kSpeedKnobChannel] = raw;
+            g.run(kControlPeriodMs);
+            TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
+            TEST_ASSERT_TRUE(g.log.has("# DISARM reason=CH_OUT_OF_RANGE CH3="));
+            TEST_ASSERT_EQUAL_INT(-1, g.log.indexOf("C,", logMark));
+#ifdef DRIVE_DRYRUN
+            const int zero = g.log.indexOf("# DRY W 01 10 20 88 00 02 04 00 00 00 00", logMark);
+            const int stop = g.log.indexOf("# DRY W 01 06 20 0E 00 07", logMark);
+            TEST_ASSERT_TRUE(zero >= 0 && zero < stop);
+            TEST_ASSERT_TRUE(g.t.driveWrites.empty());
+            TEST_ASSERT_TRUE(g.t.writes.size() == frameMark ||
+                             describe(g.t.writes[frameMark]) == "R20ABx4");
+#else
+            expectPrefix(g, frameMark, {"S2088=0,0", "W200E=0007"});
+#endif
+            g.r.ch[kSpeedKnobChannel] = 1000;
+            g.r.ch[kSteer] = 1500;
+            g.d.actualVelL = 0;
+            g.run(3600);
+            TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
+            g.unlockViaSwitch();
+            TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
+        }
+    }
+}
+
+static void test_invalid_speed_knob_blocks_arming() {
+    for (bool strict : {false, true}) {
+        auto cfg = steeringConfig();
+        cfg.strictSafety = strict;
+        Rig g(cfg);
+        g.bootOnly();
+        g.r.ch[kSpeedKnobChannel] = 2001;
+        g.unlockViaSwitch();
+        TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
+        TEST_ASSERT_FALSE(g.log.has(",ARMING"));
+        TEST_ASSERT_TRUE(g.log.has("# ARM blocked: CH3=2001 out of range 1000-2000"));
+        g.r.ch[kSpeedKnobChannel] = 1500;
+        g.run(700);
+        TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
     }
 }
 
@@ -1278,32 +1319,74 @@ static void test_steering_logs_append_fields_and_straight_line_keeps_original_fo
 
 // 超速判斷：方向換成「油門往上為正」後取絕對值，72.0 r/min 邊界不超過、1201 超過，任何輪、任何方向都一樣。
 static void expect_symmetric_overspeed(const FsmConfig& config) {
-    struct Case { int16_t velL, velR; };
-    const Case ok[] = {{1200, -1200}, {-1200, 1200}, {1200, 1200}, {-1200, -1200}};
-    for (const Case& c : ok) {
-        Rig g(config);
-        g.bootOnly();
-        g.unlockViaSwitch();
-        g.d.actualVelL = c.velL;
-        g.d.actualVelR = c.velR;
-        g.run(300);
-        TEST_ASSERT_EQUAL_MESSAGE(static_cast<int>(DriveState::ARMED), static_cast<int>(g.fsm.state()), "邊界值 120.0 r/min（上限 100 的 1.2 倍）不得超速");
-    }
-    const Case bad[] = {{1201, 0}, {-1201, 0}, {0, 1201}, {0, -1201}};
-    for (const Case& c : bad) {
-        Rig g(config);
-        g.bootOnly();
-        g.unlockViaSwitch();
-        g.d.actualVelL = c.velL;
-        g.d.actualVelR = c.velR;
-        g.run(300);
-        TEST_ASSERT_EQUAL(DriveState::LATCHED, g.fsm.state());
-        TEST_ASSERT_EQUAL(FaultReason::OVERSPEED, g.fsm.faultReason());
-        TEST_ASSERT_EQUAL_UINT32(1201, g.fsm.faultDetail());
+    struct Case { uint16_t ch3; int16_t threshold01; };
+    const Case cases[] = {{1000, 540}, {1010, 550}, {1500, 1080}, {2000, 1200}};
+    for (const auto& c : cases) {
+        for (int wheel : {0, 1}) {
+            for (int sign : {-1, 1}) {
+                Rig g(config);
+                g.r.ch[kSpeedKnobChannel] = c.ch3;
+                g.bootOnly();
+                g.unlockViaSwitch();
+                auto& speed = wheel == 0 ? g.d.actualVelL : g.d.actualVelR;
+                speed = sign * c.threshold01;
+                g.run(300);
+                TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
+                speed = sign * (c.threshold01 + 1);
+                g.run(300);
+                TEST_ASSERT_EQUAL(DriveState::LATCHED, g.fsm.state());
+                TEST_ASSERT_EQUAL(FaultReason::OVERSPEED, g.fsm.faultReason());
+                TEST_ASSERT_EQUAL_UINT32(c.threshold01 + 1, g.fsm.faultDetail());
+            }
+        }
     }
 }
 static void test_overspeed_is_symmetric_with_real_signs() { expect_symmetric_overspeed(Rig::realConfig()); }
 static void test_overspeed_is_symmetric_with_steering() { expect_symmetric_overspeed(steeringConfig()); }
+
+static void test_lowering_knob_checks_new_threshold_on_first_feedback() {
+    for (int16_t measured : {540, 1000}) {
+        Rig g(steeringConfig());
+        g.d.regs[0x2022] = 10;
+        g.r.ch[kSpeedKnobChannel] = 2000;
+        g.bootOnly();
+        g.unlockViaSwitch();
+        g.r.ch[kSteer] = 1900;
+        g.d.actualVelL = measured;
+        g.run(2000);
+        TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
+        expectSteeringTarget(g, 5, 100, 90, 1000, -900);
+
+        g.r.ch[kSpeedKnobChannel] = 1000;
+        const auto frameMark = g.t.writes.size();
+        const auto logMark = g.log.lines.size();
+        g.run(kControlPeriodMs);
+        const int commandLine = g.log.indexOf("C,", logMark);
+        TEST_ASSERT_TRUE(commandLine >= 0);
+        SteeringCommand cmd;
+        TEST_ASSERT_EQUAL_INT(8, parseSteeringCommand(g.log.lines[commandLine], cmd));
+        TEST_ASSERT_EQUAL_FLOAT(45, cmd.leftTarget);
+        TEST_ASSERT_GREATER_THAN(540, cmd.leftRaw);  // 斜坡還在減速，超速判斷以實際回授為準
+
+        if (measured == 540) {
+            TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
+            continue;
+        }
+        TEST_ASSERT_EQUAL(DriveState::LATCHED, g.fsm.state());
+        TEST_ASSERT_EQUAL(FaultReason::OVERSPEED, g.fsm.faultReason());
+        TEST_ASSERT_EQUAL_UINT32(measured, g.fsm.faultDetail());
+#ifdef DRIVE_DRYRUN
+        const int emergency = g.log.indexOf("# DRY W 01 06 20 0E 00 05", logMark);
+        const int zero = g.log.indexOf("# DRY W 01 10 20 88 00 02 04 00 00 00 00", logMark);
+        TEST_ASSERT_TRUE(commandLine < emergency && emergency < zero);
+        TEST_ASSERT_TRUE(g.t.driveWrites.empty());
+        expectPrefix(g, frameMark, {"R20A5x2", "R20ABx4"});
+#else
+        const auto speeds = "S2088=" + std::to_string(cmd.leftRaw) + "," + std::to_string(cmd.rightRaw);
+        expectPrefix(g, frameMark, {speeds, "R20A5x2", "R20ABx4", "W200E=0005", "S2088=0,0"});
+#endif
+    }
+}
 #ifndef DRIVE_DRYRUN
 // 端到端（只有 live 有真的寫入）：假驅動器的回授跟著寫入值走，油門往上時左右回授都是正的。
 static void test_real_signs_end_to_end_feedback_positive_on_both_wheels() {
@@ -1461,7 +1544,8 @@ void run_fsm_tests() {
     RUN_TEST(test_real_signs_normalize_feedback_in_d_lines);
     RUN_TEST(test_steering_maps_deadband_and_turns_both_ways_in_forward_and_reverse);
     RUN_TEST(test_arc_turns_mirror_at_full_and_half_throw_and_cap_each_wheel);
-    RUN_TEST(test_speed_knob_clamps_in_strict_safety);
+    RUN_TEST(test_invalid_speed_knob_disarms_without_using_a_higher_threshold);
+    RUN_TEST(test_invalid_speed_knob_blocks_arming);
     RUN_TEST(test_knob_changes_both_arc_targets_but_preserves_slew_and_cap);
     RUN_TEST(test_steer_mode_logs_edges_only_while_armed_and_receiving);
     RUN_TEST(test_knob_limits_straight_and_single_wheel_throttle);
@@ -1473,6 +1557,7 @@ void run_fsm_tests() {
     RUN_TEST(test_steering_logs_append_fields_and_straight_line_keeps_original_format);
     RUN_TEST(test_overspeed_is_symmetric_with_steering);
     RUN_TEST(test_overspeed_is_symmetric_with_real_signs);
+    RUN_TEST(test_lowering_knob_checks_new_threshold_on_first_feedback);
 #ifndef DRIVE_DRYRUN
     RUN_TEST(test_real_signs_end_to_end_feedback_positive_on_both_wheels);
 #endif
