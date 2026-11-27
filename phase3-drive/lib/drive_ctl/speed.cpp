@@ -17,11 +17,12 @@ int16_t rpmToRaw(float rpm, int d) {
 
 int16_t limitRawFor(int d) { return rpmToRaw(kSpeedLimitRpm, d); }
 
-int overspeedLimit01(float knobRpm, float limitRpm) {
+float overspeedTargetRpm(float knobRpm, float limitRpm) {
     const float cap = std::min(limitRpm, kSpeedLimitRpm);
-    const float peak = std::min(cap, kArcOuterRatio * knobRpm);
-    return static_cast<int>(peak * kOverspeedFactor * 10.0f);
+    return std::min(cap, kArcOuterRatio * knobRpm);
 }
+
+int overspeedLimit01(float basisRpm) { return static_cast<int>(basisRpm * kOverspeedFactor * 10.0f); }
 
 static float channelRatio(int value, int deadband, int fullOffset) {
     const int offset = value - kIbusCenter;

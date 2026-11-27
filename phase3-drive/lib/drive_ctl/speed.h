@@ -22,8 +22,9 @@ struct WheelTargets {
 // 車體座標：前進為正，轉向比例向左為負、向右為正。每輪獨立封頂。
 WheelTargets mixWheelTargets(float throttleRpm, float steer, float knobRpm, float limitRpm);
 
-// 當前 CH3 的最大外輪指令乘超速倍率，取不超過門檻的最大回授讀值（0.1 r/min）。
-int overspeedLimit01(float knobRpm, float limitRpm);
+float overspeedTargetRpm(float knobRpm, float limitRpm);
+// 將當前基準乘超速倍率，取不超過門檻的最大回授讀值（0.1 r/min）。
+int overspeedLimit01(float basisRpm);
 
 // 斜率限制：每秒最多變化 rpmPerSecond（r/min）；加速與減速都套用，目標被夾在 ±limit。
 class SlewLimiter {

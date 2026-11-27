@@ -1317,7 +1317,7 @@ static void test_steering_logs_append_fields_and_straight_line_keeps_original_fo
     expectSteeringTarget(steering, 3.4583f, 20.75f, 13.8333f, 21, -14);
 }
 
-// 超速判斷：方向換成「油門往上為正」後取絕對值，72.0 r/min 邊界不超過、1201 超過，任何輪、任何方向都一樣。
+// 超速判斷：方向換成「油門往上為正」後取絕對值，等於各檔門檻不超速，任何輪、任何方向超過即鎖定。
 static void expect_symmetric_overspeed(const FsmConfig& config) {
     struct Case { uint16_t ch3; int16_t threshold01; };
     const Case cases[] = {{1000, 540}, {1010, 550}, {1500, 1080}, {2000, 1200}};
@@ -1344,49 +1344,88 @@ static void expect_symmetric_overspeed(const FsmConfig& config) {
 static void test_overspeed_is_symmetric_with_real_signs() { expect_symmetric_overspeed(Rig::realConfig()); }
 static void test_overspeed_is_symmetric_with_steering() { expect_symmetric_overspeed(steeringConfig()); }
 
-static void test_lowering_knob_checks_new_threshold_on_first_feedback() {
-    for (int16_t measured : {540, 1000}) {
+// 用 C 行的斜坡後指令做假回授，讓 live 與 dryrun 都走同一條回授檢查路徑。
+static void test_knob_changes_while_moving_with_feedback_following_slew() {
+    for (bool arc : {false, true}) {
         Rig g(steeringConfig());
         g.d.regs[0x2022] = 10;
+        g.t.responder = [&g](const std::vector<uint8_t>& request) {
+            if (describe(request) == "R20ABx4") {
+                for (auto it = g.log.lines.rbegin(); it != g.log.lines.rend(); ++it) {
+                    SteeringCommand cmd;
+                    if (parseSteeringCommand(*it, cmd) != 8) continue;
+                    g.d.actualVelL = cmd.leftRaw;
+                    g.d.actualVelR = cmd.rightRaw;
+                    break;
+                }
+            }
+            return g.d.handle(request);
+        };
         g.r.ch[kSpeedKnobChannel] = 2000;
         g.bootOnly();
         g.unlockViaSwitch();
+        g.r.ch[kThrottle] = arc ? 1500 : 2000;
         g.r.ch[kSteer] = 1900;
-        g.d.actualVelL = measured;
         g.run(2000);
-        TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
-        expectSteeringTarget(g, 5, 100, 90, 1000, -900);
-
-        g.r.ch[kSpeedKnobChannel] = 1000;
-        const auto frameMark = g.t.writes.size();
-        const auto logMark = g.log.lines.size();
-        g.run(kControlPeriodMs);
-        const int commandLine = g.log.indexOf("C,", logMark);
-        TEST_ASSERT_TRUE(commandLine >= 0);
-        SteeringCommand cmd;
-        TEST_ASSERT_EQUAL_INT(8, parseSteeringCommand(g.log.lines[commandLine], cmd));
-        TEST_ASSERT_EQUAL_FLOAT(45, cmd.leftTarget);
-        TEST_ASSERT_GREATER_THAN(540, cmd.leftRaw);  // 斜坡還在減速，超速判斷以實際回授為準
-
-        if (measured == 540) {
+        TEST_ASSERT_EQUAL_INT(arc ? 1000 : 900, g.d.actualVelL);
+        struct Change { uint16_t raw; uint32_t holdMs; };
+        const Change changes[] = {{1000, 1500}, {2000, 1500}, {1000, 100},
+                                  {2000, 50}, {1000, 150}, {1500, 100}, {1000, 1200}};
+        for (const auto& change : changes) {
+            g.r.ch[kSpeedKnobChannel] = change.raw;
+            g.run(change.holdMs);
             TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
-            continue;
         }
-        TEST_ASSERT_EQUAL(DriveState::LATCHED, g.fsm.state());
-        TEST_ASSERT_EQUAL(FaultReason::OVERSPEED, g.fsm.faultReason());
-        TEST_ASSERT_EQUAL_UINT32(measured, g.fsm.faultDetail());
-#ifdef DRIVE_DRYRUN
-        const int emergency = g.log.indexOf("# DRY W 01 06 20 0E 00 05", logMark);
-        const int zero = g.log.indexOf("# DRY W 01 10 20 88 00 02 04 00 00 00 00", logMark);
-        TEST_ASSERT_TRUE(commandLine < emergency && emergency < zero);
-        TEST_ASSERT_TRUE(g.t.driveWrites.empty());
-        expectPrefix(g, frameMark, {"R20A5x2", "R20ABx4"});
-#else
-        const auto speeds = "S2088=" + std::to_string(cmd.leftRaw) + "," + std::to_string(cmd.rightRaw);
-        expectPrefix(g, frameMark, {speeds, "R20A5x2", "R20ABx4", "W200E=0005", "S2088=0,0"});
-#endif
+        TEST_ASSERT_EQUAL_INT(arc ? 450 : 300, g.d.actualVelL);
     }
 }
+
+static void test_lowering_knob_latches_stuck_100_rpm_on_sixth_tick() {
+    Rig g(steeringConfig());
+    g.d.regs[0x2022] = 10;
+    g.r.ch[kSpeedKnobChannel] = 2000;
+    g.bootOnly();
+    g.unlockViaSwitch();
+    g.r.ch[kSteer] = 1900;
+    g.d.actualVelL = 1000;
+    g.run(2000);
+    TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
+    expectSteeringTarget(g, 5, 100, 90, 1000, -900);
+    const auto logMark = g.log.lines.size();
+    SteeringCommand previous;
+    for (auto it = g.log.lines.rbegin(); it != g.log.lines.rend(); ++it) {
+        if (parseSteeringCommand(*it, previous) == 8) break;
+    }
+    g.r.ch[kSpeedKnobChannel] = 1000;
+    // Rig::run 的步長還包含 mock 通訊耗時。固定發起時間來驗證 50 ms 排程。
+    for (uint32_t tick = 1; tick <= 6; ++tick) {
+        g.t.now = previous.ms + tick * kControlPeriodMs;
+        g.fsm.step();
+        if (tick < 6) TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
+    }
+    TEST_ASSERT_EQUAL(DriveState::LATCHED, g.fsm.state());
+    TEST_ASSERT_EQUAL(FaultReason::OVERSPEED, g.fsm.faultReason());
+    TEST_ASSERT_EQUAL_UINT32(1000, g.fsm.faultDetail());
+
+    int ticks = 0;
+    SteeringCommand last;
+    for (size_t i = logMark; i < g.log.lines.size(); ++i) {
+        if (parseSteeringCommand(g.log.lines[i], last) == 8) ++ticks;
+    }
+    TEST_ASSERT_EQUAL_INT(6, ticks);
+    // 連續門檻於約 278 ms 交會，正常 50 ms 取樣在第六個週期鎖定。
+    TEST_ASSERT_EQUAL_UINT32(300, last.ms - previous.ms);
+#ifdef DRIVE_DRYRUN
+    const int emergency = g.log.indexOf("# DRY W 01 06 20 0E 00 05", logMark);
+    const int zero = g.log.indexOf("# DRY W 01 10 20 88 00 02 04 00 00 00 00", logMark);
+    TEST_ASSERT_TRUE(emergency >= 0 && emergency < zero);
+    TEST_ASSERT_TRUE(g.t.driveWrites.empty());
+#else
+    TEST_ASSERT_TRUE(g.sawFrame("W200E=0005"));
+    TEST_ASSERT_EQUAL_STRING("S2088=0,0", describe(g.t.writes.back()).c_str());
+#endif
+}
+
 #ifndef DRIVE_DRYRUN
 // 端到端（只有 live 有真的寫入）：假驅動器的回授跟著寫入值走，油門往上時左右回授都是正的。
 static void test_real_signs_end_to_end_feedback_positive_on_both_wheels() {
@@ -1557,7 +1596,8 @@ void run_fsm_tests() {
     RUN_TEST(test_steering_logs_append_fields_and_straight_line_keeps_original_format);
     RUN_TEST(test_overspeed_is_symmetric_with_steering);
     RUN_TEST(test_overspeed_is_symmetric_with_real_signs);
-    RUN_TEST(test_lowering_knob_checks_new_threshold_on_first_feedback);
+    RUN_TEST(test_knob_changes_while_moving_with_feedback_following_slew);
+    RUN_TEST(test_lowering_knob_latches_stuck_100_rpm_on_sixth_tick);
 #ifndef DRIVE_DRYRUN
     RUN_TEST(test_real_signs_end_to_end_feedback_positive_on_both_wheels);
 #endif

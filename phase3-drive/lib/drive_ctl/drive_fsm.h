@@ -15,7 +15,7 @@ enum class FaultReason : uint8_t {
     DRIVER_FAULT,    // 20A5h／20A6h 非 0（detail 為故障碼）
     COMM_ERROR,      // TIMEOUT、CRC、例外回應等（detail 為 Status）
     WRITE_MISMATCH,  // 寫入回應與請求不符
-    OVERSPEED,       // 實際速度超過當前 CH3 的最大外輪指令 × kOverspeedFactor（detail 為 0.1 r/min 的絕對值）
+    OVERSPEED,       // 實際速度超過當前過速基準 × kOverspeedFactor（detail 為 0.1 r/min 的絕對值）
     REJECTED,        // 任何 REJECTED_*（detail 為 Status）
     TX_FAIL,         // transport 沒寫完整個封包
 };
@@ -77,6 +77,7 @@ private:
     bool tickInit_ = false;
     uint32_t lastTick_ = 0;
     uint32_t lastCmdAt_ = 0;
+    float overspeedBasisRpm_ = 0.0f;
     uint32_t armedTicks_ = 0;
     SteerMode steerMode_ = SteerMode::Off;
     bool sawArmOff_ = false;

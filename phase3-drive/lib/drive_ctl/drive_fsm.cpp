@@ -1,4 +1,5 @@
 #include "drive_fsm.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include "write_rules.h"
@@ -402,6 +403,7 @@ void DriveFsm::doArming(uint32_t now) {
     if ((faults[0] | faults[1]) != 0) return doFault(FaultReason::DRIVER_FAULT, static_cast<uint32_t>(faults[0] | faults[1]));
 #endif
     lastCmdAt_ = now;
+    overspeedBasisRpm_ = overspeedTargetRpm(speedKnobToRpm(remote_.channel(kSpeedKnobChannel)), cfg_.speedLimitRpm);
     armedTicks_ = 0;
     steerMode_ = SteerMode::Off;
     setState(DriveState::ARMED);
@@ -421,7 +423,8 @@ void DriveFsm::doArmed(uint32_t now) {
         return doDisarm(false);  // 與 STALE 相同：必須再看過 SWA 關閉才能重新解鎖
     }
 
-    link_.setLogAll(armedTicks_ % kLogEveryNthTick == 0);
+    const bool logAll = armedTicks_ % kLogEveryNthTick == 0;
+    link_.setLogAll(logAll);
     ++armedTicks_;
 
     const unsigned throttle = remote_.channel(cfg_.throttleCh);
@@ -434,6 +437,10 @@ void DriveFsm::doArmed(uint32_t now) {
     const WheelTargets targets = mixWheelTargets(want, input, knobRpm, cfg_.speedLimitRpm);
     const uint32_t dt = now - lastCmdAt_;
     lastCmdAt_ = now;
+    const float targetBasis = overspeedTargetRpm(knobRpm, cfg_.speedLimitRpm);
+    const float maxDrop = kSlewRpmPerSec * (static_cast<float>(dt) / 1000.0f);
+    overspeedBasisRpm_ = std::max(targetBasis, overspeedBasisRpm_ - maxDrop);
+    const int limit01 = overspeedLimit01(overspeedBasisRpm_);
     const float leftCmd = leftSlew_.step(targets.left, dt);
     const float rightCmd = steering ? rightSlew_.step(targets.right, dt) : leftCmd;
     auto clampRaw = [this](float rpm, int sign) {
@@ -458,6 +465,12 @@ void DriveFsm::doArmed(uint32_t now) {
     }
     out_.line(line);
     if (steering) reportSteerMode(targets.mode, now, throttle, steerRaw, knobRaw, knobRpm);
+    if (logAll) {
+        std::snprintf(line, sizeof line, "# SPEED KNOB ms=%u ch3=%u L=%.2f B_eff=%.2f limit01=%d",
+                      static_cast<unsigned>(now), knobRaw, static_cast<double>(knobRpm),
+                      static_cast<double>(overspeedBasisRpm_), limit01);
+        out_.line(line);
+    }
 
     Status s = link_.writeSpeeds(left, right, false);  // 保活：每個週期都寫
     if (s != Status::OK) return faultFromStatus(s);
@@ -479,8 +492,6 @@ void DriveFsm::doArmed(uint32_t now) {
     uint16_t fb[4];
     s = link_.read(0x20AB, 4, fb, kWriteMaxAttempts);  // 速度（左右）與轉矩（左右）
     if (s != Status::OK) return faultFromStatus(s);
-    const int limit01 = overspeedLimit01(knobRpm, cfg_.speedLimitRpm);
-    // 同一週期用當前 CH3 檢查兩輪實速，降檔後的剩餘輪速也適用新門檻。
     const int vl = absInt(normalizedVelocity01(fb[0], cfg_.leftSign));
     const int vr = absInt(normalizedVelocity01(fb[1], cfg_.rightSign));
     if (vl > limit01 || vr > limit01) return doFault(FaultReason::OVERSPEED, static_cast<uint32_t>(vl > vr ? vl : vr));

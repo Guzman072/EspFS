@@ -114,13 +114,13 @@ static void test_overspeed_threshold_tracks_knob_and_caps_outer_wheel() {
     const Case cases[] = {{1000, 540}, {1010, 550}, {1500, 1080},
                           {1611, 1199}, {1612, 1200}, {2000, 1200}};
     for (const auto& c : cases) {
-        TEST_ASSERT_EQUAL_INT(c.threshold01, overspeedLimit01(speedKnobToRpm(c.ch3), kSpeedLimitRpm));
+        TEST_ASSERT_EQUAL_INT(c.threshold01, overspeedLimit01(overspeedTargetRpm(speedKnobToRpm(c.ch3), kSpeedLimitRpm)));
     }
     for (int ch3 = 1000; ch3 <= 2000; ++ch3) {
         const int expected = std::min(1200, 540 + (ch3 - 1000) * 108 / 100);
-        TEST_ASSERT_EQUAL_INT(expected, overspeedLimit01(speedKnobToRpm(ch3), kSpeedLimitRpm));
+        TEST_ASSERT_EQUAL_INT(expected, overspeedLimit01(overspeedTargetRpm(speedKnobToRpm(ch3), kSpeedLimitRpm)));
     }
-    TEST_ASSERT_EQUAL_INT(960, overspeedLimit01(90.0f, 80.0f));
+    TEST_ASSERT_EQUAL_INT(960, overspeedLimit01(overspeedTargetRpm(90.0f, 80.0f)));
 }
 static void test_constants_are_the_agreed_defaults() {
     TEST_ASSERT_EQUAL_FLOAT(100.0f, kSpeedLimitRpm);
