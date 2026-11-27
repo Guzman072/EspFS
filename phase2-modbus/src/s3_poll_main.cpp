@@ -32,6 +32,12 @@ Poller poller(probe, master, counter);
 uint32_t lastStatMs = 0;
 
 void printStat() {
+#ifdef READ_MOTOR_SETTINGS_ONLY
+    if (poller.state() == PollState::BOOT) {
+        Serial.println("# READCFG READY");
+        return;
+    }
+#endif
     char line[160];
     snprintf(line, sizeof line,
              "# STAT,%lu,state=%s,tx=%lu,fail=%lu,crc=%lu,timeout=%lu,echo=%lu,partial_echo=%lu,rejected=%lu,busy=%lu",
@@ -49,14 +55,22 @@ void setup() {
     delay(500);
     Serial.println("# s3_poll JK2501 read-only (FC03), RX=GPIO" + String(RS485_RX_PIN) + " TX=GPIO" + String(RS485_TX_PIN));
     serial2.begin();
+#ifdef READ_MOTOR_SETTINGS_ONLY
+    Serial.println("# READCFG READY");
+#endif
 }
 
 void loop() {
+#ifdef READ_MOTOR_SETTINGS_ONLY
+    // 等主機已開始擷取且驅動器就緒後觸發一次；之後保持靜止。
+    if (Serial.available() && Serial.read() == 'R') poller.readMotorSettings();
+#else
     if (poller.state() != PollState::LATCHED) poller.step();
+#endif
     const uint32_t now = millis();
     if (now - lastStatMs >= kStatIntervalMs) {
         lastStatMs = now;
         printStat();
     }
-    if (poller.state() == PollState::LATCHED) delay(50);  // LATCHED：不再送出任何請求，等使用者重啟
+    if (poller.state() == PollState::LATCHED || poller.state() == PollState::COMPLETE) delay(50);
 }

@@ -3,11 +3,24 @@
 namespace {
 constexpr uint16_t kCfgFirst = 0x2000, kCfgLast = 0x2002;
 constexpr uint16_t kStatusFirst = 0x20A0, kStatusLast = 0x20AE;
+constexpr uint16_t kLeftEncoder = 0x2030, kRightEncoder = 0x2060;
+constexpr uint16_t kLeftCurrentFirst = 0x2032, kLeftCurrentLast = 0x2035;
+constexpr uint16_t kRightCurrentFirst = 0x2062, kRightCurrentLast = 0x2065;
 
 const RegisterInfo kTable[] = {
     {0x2000, "comm_offline_ms", nullptr, "ms", 0, false, RegKind::Plain},
     {0x2001, "node_id", nullptr, "id", 0, false, RegKind::Plain},
     {0x2002, "baud_code", nullptr, "code", 0, false, RegKind::Plain},
+    {kLeftEncoder, "encoder_lines_L", nullptr, "lines", 0, false, RegKind::Plain},
+    {kLeftCurrentFirst, "overload_factor_L", nullptr, "%", 0, false, RegKind::Plain},
+    {0x2033, "rated_current_L", nullptr, "A", 1, false, RegKind::Plain},
+    {0x2034, "max_current_L", nullptr, "A", 1, false, RegKind::Plain},
+    {kLeftCurrentLast, "overload_time_L", nullptr, "s", 2, false, RegKind::Plain},
+    {kRightEncoder, "encoder_lines_R", nullptr, "lines", 0, false, RegKind::Plain},
+    {kRightCurrentFirst, "overload_factor_R", nullptr, "%", 0, false, RegKind::Plain},
+    {0x2063, "rated_current_R", nullptr, "A", 1, false, RegKind::Plain},
+    {0x2064, "max_current_R", nullptr, "A", 1, false, RegKind::Plain},
+    {kRightCurrentLast, "overload_time_R", nullptr, "s", 2, false, RegKind::Plain},
     {0x20A0, "sw_version", nullptr, "raw", 0, false, RegKind::Plain},
     {0x20A1, "dc_voltage", nullptr, "V", 2, false, RegKind::Plain},
     {0x20A2, "motor_state_L", "motor_state_R", "state", 0, false, RegKind::Split},
@@ -37,7 +50,10 @@ bool rangeAllowed(uint16_t start, uint16_t count) {
     const uint32_t last = first + count - 1;  // 32 位元運算，避免 0xFFFF 溢位繞回
     const bool inCfg = first >= kCfgFirst && last <= kCfgLast;
     const bool inStatus = first >= kStatusFirst && last <= kStatusLast;
-    return inCfg || inStatus;
+    const bool encoder = count == 1 && (first == kLeftEncoder || first == kRightEncoder);
+    const bool leftCurrent = first >= kLeftCurrentFirst && last <= kLeftCurrentLast;
+    const bool rightCurrent = first >= kRightCurrentFirst && last <= kRightCurrentLast;
+    return inCfg || inStatus || encoder || leftCurrent || rightCurrent;
 }
 
 size_t registerCount() { return kTableSize; }

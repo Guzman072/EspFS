@@ -5,7 +5,7 @@
 #include "report.h"
 #include "sink.h"
 
-enum class PollState : uint8_t { BOOT = 0, PROBE, POLLING, LATCHED };
+enum class PollState : uint8_t { BOOT = 0, PROBE, POLLING, LATCHED, COMPLETE };
 const char* pollStateName(PollState s);
 
 struct PollBlock {
@@ -29,6 +29,9 @@ public:
 
     // 在 loop() 內反覆呼叫。一次呼叫最多做一個狀態的工作（探測或一輪輪詢）。
     void step();
+
+    // 從 BOOT 執行一次固定的馬達設定查詢，不探測或輪詢其他位址。
+    void readMotorSettings();
 
     PollState state() const { return state_; }
     uint8_t slaveId() const { return slave_; }

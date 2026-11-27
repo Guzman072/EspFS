@@ -1,4 +1,4 @@
-// 候選暫存器表與位址白名單。來源：PROJECT.md 第 4 節（RS485 手冊 §4，對應舊版硬體，僅供參考）。
+// 暫存器表與讀取白名單。來源：PROJECT.md 第 4 節與 docs/REGISTERS.md。
 // 新增任何位址之前，必須先更新 PROJECT.md 並經使用者確認。
 #pragma once
 #include <cstddef>
@@ -28,7 +28,7 @@ struct DecodedValue {
     uint8_t decimals;
 };
 
-// 位址白名單：0x2000–0x2002、0x20A0–0x20AE（不含 0x20AF）。count 為 0 或越界回 false。
+// 檢查整段位址均在讀取白名單內。count 為 0 或跨越任何未授權位址時回 false。
 bool rangeAllowed(uint16_t start, uint16_t count);
 
 size_t registerCount();
