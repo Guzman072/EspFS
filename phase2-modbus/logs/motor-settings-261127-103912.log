@@ -1,0 +1,19 @@
+# READCFG READY
+# T,ms,slave,fc,addr,count,status,attempts,rtt_ms,values | D,ms,name,value,unit | S,ms,state
+S,6003,BOOT
+S,6004,POLLING
+T,6013,01,03,2030,1,OK,1,5,2030=0400
+D,6013,encoder_lines_L,1024,lines
+T,6022,01,03,2032,4,OK,1,5,2032=00C8;2033=0096;2034=012C;2035=012C
+D,6022,overload_factor_L,200,%
+D,6022,rated_current_L,15.0,A
+D,6022,max_current_L,30.0,A
+D,6022,overload_time_L,3.00,s
+T,6042,01,03,2060,1,OK,1,5,2060=0400
+D,6042,encoder_lines_R,1024,lines
+T,6051,01,03,2062,4,OK,1,5,2062=00C8;2063=0096;2064=012C;2065=012C
+D,6051,overload_factor_R,200,%
+D,6051,rated_current_R,15.0,A
+D,6051,max_current_R,30.0,A
+D,6051,overload_time_R,3.00,s
+S,6061,COMPLETE
