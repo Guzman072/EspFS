@@ -47,7 +47,7 @@ static void test_strict_channel_out_of_range_while_armed_disarms_and_needs_swa_c
         g->r.ch[kThrottle] = bad;
         g->run(60);
         TEST_ASSERT_EQUAL(DriveState::DISARMED, g->fsm.state());
-        TEST_ASSERT_TRUE(g->log.has("# DISARM reason=CH_OUT_OF_RANGE CH3="));
+        TEST_ASSERT_TRUE(g->log.has("# DISARM reason=CH_OUT_OF_RANGE CH2="));
         g->r.ch[kThrottle] = 1500;  // 恢復正常值、SWA 仍在開：不得自行重新解鎖（含 3 s 停止取樣）
         g->run(3500);
         TEST_ASSERT_EQUAL(DriveState::DISARMED, g->fsm.state());
@@ -89,7 +89,7 @@ static void test_strict_out_of_range_throttle_blocks_unlock_and_prints_once() {
     g->unlockViaSwitch();
     g->run(1000);
     TEST_ASSERT_EQUAL(DriveState::DISARMED, g->fsm.state());
-    TEST_ASSERT_EQUAL_INT(1, g->log.count("# ARM blocked: CH3=2200 out of range 1000-2000"));
+    TEST_ASSERT_EQUAL_INT(1, g->log.count("# ARM blocked: CH2=2200 out of range 1000-2000"));
     TEST_ASSERT_FALSE(g->log.has(",ARMING"));
 }
 // SWA 的值超出範圍（例如 0）不算「看過 SWA 關閉」；未開 strict 時會被當成關閉（對照組）。

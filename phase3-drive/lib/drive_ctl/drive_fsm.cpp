@@ -170,16 +170,15 @@ void DriveFsm::step() {
         case DriveState::ARMED: doArmed(now); break;
         default: break;  // ARMING／DISARMING／FAULT_STOP 在一次 step() 內完成；LATCHED 什麼都不做
     }
-    if (turnBoostOn_ && state_ != DriveState::ARMED) {
-        reportTurnBoost(false, remote_.channel(kTurnBoostChannel));
-    }
 }
 
-void DriveFsm::reportTurnBoost(bool on, unsigned raw) {
-    if (on == turnBoostOn_) return;
-    turnBoostOn_ = on;
-    char line[40];
-    std::snprintf(line, sizeof line, "# TURN BOOST %s ch3=%u", on ? "on" : "off", raw);
+void DriveFsm::reportSteerMode(SteerMode mode, unsigned now, unsigned ch2, unsigned ch4, unsigned ch3, float knobRpm) {
+    if (mode == steerMode_) return;
+    steerMode_ = mode;
+    const char* name = mode == SteerMode::Arc ? "arc" : mode == SteerMode::Single ? "single" : "off";
+    char line[96];
+    std::snprintf(line, sizeof line, "# STEER MODE %s ch2=%u ch4=%u ch3=%u L=%.2f ms=%u",
+                  name, ch2, ch4, ch3, static_cast<double>(knobRpm), now);
     out_.line(line);
 }
 
@@ -404,6 +403,7 @@ void DriveFsm::doArming(uint32_t now) {
 #endif
     lastCmdAt_ = now;
     armedTicks_ = 0;
+    steerMode_ = SteerMode::Off;
     setState(DriveState::ARMED);
 }
 
@@ -427,15 +427,13 @@ void DriveFsm::doArmed(uint32_t now) {
     ++armedTicks_;
 
     const unsigned throttle = remote_.channel(cfg_.throttleCh);
-    const float want = throttleToRpm(throttle, cfg_.deadband, cfg_.speedLimitRpm);
     const bool steering = cfg_.steerCh >= 0;
-    const unsigned boostRaw = steering ? remote_.channel(kTurnBoostChannel) : 0;
-    const bool turnBoost = boostRaw >= kTurnBoostOnThreshold && boostRaw <= kChannelValidMax;
-    WheelTargets targets{want, want};
-    if (steering) {
-        const float input = throttleToRpm(remote_.channel(cfg_.steerCh), cfg_.deadband, 1.0f) * kSteerInputSign;
-        targets = mixWheelTargets(want, input, cfg_.speedLimitRpm, turnBoost);
-    }
+    const unsigned knobRaw = remote_.channel(kSpeedKnobChannel);
+    const float knobRpm = speedKnobToRpm(knobRaw);
+    const float want = throttleToRpm(throttle, cfg_.deadband, knobRpm);
+    const unsigned steerRaw = steering ? remote_.channel(cfg_.steerCh) : kIbusCenter;
+    const float input = steeringRatio(steerRaw, cfg_.deadband);
+    const WheelTargets targets = mixWheelTargets(want, input, knobRpm, cfg_.speedLimitRpm);
     const uint32_t dt = now - lastCmdAt_;
     lastCmdAt_ = now;
     const float leftCmd = leftSlew_.step(targets.left, dt);
@@ -461,6 +459,7 @@ void DriveFsm::doArmed(uint32_t now) {
                       static_cast<double>(leftCmd), left, right);
     }
     out_.line(line);
+    if (steering) reportSteerMode(targets.mode, now, throttle, steerRaw, knobRaw, knobRpm);
 
     Status s = link_.writeSpeeds(left, right, false);  // 保活：每個週期都寫
     if (s != Status::OK) return faultFromStatus(s);
@@ -487,7 +486,6 @@ void DriveFsm::doArmed(uint32_t now) {
     const int vl = absInt(normalizedVelocity01(fb[0], cfg_.leftSign));
     const int vr = absInt(normalizedVelocity01(fb[1], cfg_.rightSign));
     if (vl > limit01 || vr > limit01) return doFault(FaultReason::OVERSPEED, static_cast<uint32_t>(vl > vr ? vl : vr));
-    reportTurnBoost(turnBoost, boostRaw);
 }
 
 void DriveFsm::doDisarm(bool armSwitchOff) {

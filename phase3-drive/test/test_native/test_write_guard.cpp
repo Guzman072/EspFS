@@ -89,9 +89,9 @@ static void test_limit_follows_resolution_and_defaults_to_zero() {
     auto one = w10(1, 0x2088, 2, 4, 1, 0);
     TEST_ASSERT_EQUAL(Status::OK, g.check(zero.data(), zero.size()));
     TEST_ASSERT_EQUAL(Status::REJECTED_VALUE, g.check(one.data(), one.size()));
-    g.setLimitRaw(limitRawFor(10));  // 2022h＝A → 600
-    auto atLimit = w10(1, 0x2088, 2, 4, 600, -600);
-    auto overLimit = w10(1, 0x2088, 2, 4, 601, 0);
+    g.setLimitRaw(limitRawFor(10));  // 2022h＝A → 1000
+    auto atLimit = w10(1, 0x2088, 2, 4, 1000, -1000);
+    auto overLimit = w10(1, 0x2088, 2, 4, 1001, 0);
     TEST_ASSERT_EQUAL(Status::OK, g.check(atLimit.data(), atLimit.size()));
     TEST_ASSERT_EQUAL(Status::REJECTED_VALUE, g.check(overLimit.data(), overLimit.size()));
 }

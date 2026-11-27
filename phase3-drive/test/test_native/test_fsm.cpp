@@ -30,7 +30,7 @@ static void test_boot_sequence_and_state() {
     TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
     TEST_ASSERT_TRUE(g.fsm.enabled());
     TEST_ASSERT_EQUAL_INT(1, g.fsm.resolution());
-    TEST_ASSERT_EQUAL_INT16(60, g.fsm.limitRaw());
+    TEST_ASSERT_EQUAL_INT16(100, g.fsm.limitRaw());
     TEST_ASSERT_EQUAL_CHAR('#', g.log.lines[0][0]);
     TEST_ASSERT_TRUE(g.log.has("S,0,BOOT"));
     TEST_ASSERT_TRUE(g.log.has(",DISARMED"));
@@ -160,7 +160,7 @@ static void test_boot_disables_when_2022h_unreadable() {
 }
 static void test_boot_disables_when_2008h_below_limit() {
     Rig g;
-    g.d.regs[0x2008] = 20;
+    g.d.regs[0x2008] = 99;
     g.bootOnly();
     TEST_ASSERT_FALSE(g.fsm.enabled());
     TEST_ASSERT_TRUE(g.log.has("speed limit above 2008h"));
@@ -170,7 +170,7 @@ static void test_boot_resolution_A() {
     g.d.regs[0x2022] = 10;
     g.bootOnly();
     TEST_ASSERT_EQUAL_INT(10, g.fsm.resolution());
-    TEST_ASSERT_EQUAL_INT16(600, g.fsm.limitRaw());
+    TEST_ASSERT_EQUAL_INT16(1000, g.fsm.limitRaw());
 }
 static void test_unset_channels_never_arm() {
     FsmConfig c = Rig::defaultConfig();
@@ -706,12 +706,12 @@ static void test_write_mismatch_stops() {
     g->run(100);
     expectLatchedAfterEmergency(*g, mark, FaultReason::WRITE_MISMATCH);
 }
-// 超速門檻＝上限 60 × 1.2 ＝ 72.0 r/min（720，單位 0.1 r/min）：720 不超速、721 超速。
+// 超速門檻＝上限 100 × 1.2 ＝ 120.0 r/min（1200，單位 0.1 r/min）：1200 不超速、1201 超速。
 static void test_overspeed_over_limit_factor_stops_and_boundary_does_not() {
     {
         auto g = armedRig();
-        g->d.actualVelL = 720;  // 72.0 r/min＝上限 60 的 1.2 倍，不超過
-        g->d.actualVelR = -720;
+        g->d.actualVelL = 1200;  // 120.0 r/min＝上限 100 的 1.2 倍，不超過
+        g->d.actualVelR = -1200;
         g->run(300);
         TEST_ASSERT_EQUAL(DriveState::ARMED, g->fsm.state());
     }
@@ -719,10 +719,10 @@ static void test_overspeed_over_limit_factor_stops_and_boundary_does_not() {
         auto g = armedRig();
         g->run(100);
         const size_t mark = g->t.writes.size();
-        (side == 0 ? g->d.actualVelL : g->d.actualVelR) = side == 0 ? 721 : -721;
+        (side == 0 ? g->d.actualVelL : g->d.actualVelR) = side == 0 ? 1201 : -1201;
         g->run(100);
         expectLatchedAfterEmergency(*g, mark, FaultReason::OVERSPEED);
-        TEST_ASSERT_EQUAL_UINT32(721, g->fsm.faultDetail());
+        TEST_ASSERT_EQUAL_UINT32(1201, g->fsm.faultDetail());
     }
 }
 static void test_rejected_request_stops_and_emergency_still_goes_out() {
@@ -872,11 +872,9 @@ static void test_real_signs_normalize_feedback_in_d_lines() {
 }
 
 // 兩個 native 環境都用假遙控器測混控；既有 Rig 預設仍走直行路徑。
-constexpr int kSteeringThrottle = 1;  // 混控版油門在 CH2，CH3 保留給加力。
 constexpr int kSteer = 3;
 static FsmConfig steeringConfig() {
     FsmConfig c = Rig::realConfig();
-    c.throttleCh = kSteeringThrottle;
     c.steerCh = kSteer;
     return c;
 }
@@ -897,10 +895,11 @@ static void expectSteeringTarget(const Rig& g, float steer, float left, float ri
         if (it->compare(0, 2, "C,") != 0) continue;
         SteeringCommand c;
         TEST_ASSERT_EQUAL_INT(8, parseSteeringCommand(*it, c));
-        TEST_ASSERT_EQUAL_UINT(g.r.ch[kSteeringThrottle], c.throttle);
-        TEST_ASSERT_FLOAT_WITHIN(0.01f, steer, c.steerRpm);
-        TEST_ASSERT_FLOAT_WITHIN(0.01f, left, c.leftTarget);
-        TEST_ASSERT_FLOAT_WITHIN(0.01f, right, c.rightTarget);
+        TEST_ASSERT_EQUAL_UINT(g.r.ch[kThrottle], c.throttle);
+        // C 行的三個目標欄位都只印到小數一位。
+        TEST_ASSERT_FLOAT_WITHIN(0.051f, steer, c.steerRpm);
+        TEST_ASSERT_FLOAT_WITHIN(0.051f, left, c.leftTarget);
+        TEST_ASSERT_FLOAT_WITHIN(0.051f, right, c.rightTarget);
         TEST_ASSERT_EQUAL_INT(leftRaw, c.leftRaw);
         TEST_ASSERT_EQUAL_INT(rightRaw, c.rightRaw);
         return;
@@ -918,16 +917,19 @@ static void test_steering_maps_deadband_and_turns_both_ways_in_forward_and_rever
         {1770, 1500, 0, 30, 30, 300, -300},
         {1770, 1460, 0, 30, 30, 300, -300},
         {1770, 1540, 0, 30, 30, 300, -300},
-        {1770, 1543, 0.1f, 30.1f, 29.9f, 301, -299},
-        {1770, 1457, -0.1f, 29.9f, 30.1f, 299, -301},
-        {1770, 2000, 15, 45, 15, 450, -150},
-        {2000, 1000, -12, 36, 60, 360, -600},
-        {1230, 1000, 7.5f, -22.5f, -37.5f, -225, 375},
-        {1230, 2000, -7.5f, -37.5f, -22.5f, -375, 225},
+        {1770, 1546, 0.25f, 30, 29.5f, 300, -295},
+        {1770, 1454, -0.25f, 29.5f, 30, 295, -300},
+        {1770, 1720, 7.5f, 30, 15, 300, -150},
+        {1770, 1810, 11.25f, 30, 7.5f, 300, -75},
+        {1770, 1900, 15, 30, 0, 300, 0},
+        {2000, 1100, -30, 0, 60, 0, -600},
+        {1230, 1280, 7.5f, -15, -30, -150, 300},
+        {1230, 1720, -7.5f, -30, -15, -300, 150},
+        {1230, 2000, -15, -30, 0, -300, 0},
         {1500, 1540, 0, 0, 0, 0, 0},
     };
     for (const auto& c : cases) {
-        g.r.ch[kSteeringThrottle] = c.throttle;
+        g.r.ch[kThrottle] = c.throttle;
         g.r.ch[kSteer] = c.steer;
         g.run(2500);
         TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
@@ -935,140 +937,158 @@ static void test_steering_maps_deadband_and_turns_both_ways_in_forward_and_rever
     }
     // 確認混控經過現有 2088h／2089h 路徑，右輪符號只在送出前套用。
 #ifdef DRIVE_DRYRUN
-    TEST_ASSERT_TRUE(g.log.has("# DRY W 01 10 20 88 00 02 04 FE 89 00 E1"));
+    TEST_ASSERT_TRUE(g.log.has("# DRY W 01 10 20 88 00 02 04 FE D4 00 00"));
     TEST_ASSERT_TRUE(g.t.driveWrites.empty());
 #else
-    TEST_ASSERT_TRUE(g.sawFrame("S2088=-375,225"));
+    TEST_ASSERT_TRUE(g.sawFrame("S2088=-300,0"));
 #endif
 }
 
-static void test_turn_boost_in_place_left_right_full_and_half_throw() {
+static void test_arc_turns_mirror_at_full_and_half_throw_and_cap_each_wheel() {
     Rig g(steeringConfig());
     g.d.regs[0x2022] = 10;
     g.bootOnly();
     g.unlockViaSwitch();
-    struct Case { uint16_t throttle, steer, boost; float left, right; };
+    struct Case { uint16_t throttle, steer, knob; float left, right; };
     const Case cases[] = {
-        {1500, 1000, 1000,   0,  60}, {1500, 2000, 1000,  60,   0},
-        {1500, 1000, 2000, -60,  60}, {1500, 2000, 2000,  60, -60},
-        {1460, 1230, 1000,   0,  30}, {1540, 1770, 1000,  30,   0},
-        {1460, 1230, 2000, -30,  30}, {1540, 1770, 2000,  30, -30},
-        {1500, 1460, 1000,   0,   0}, {1500, 1540, 1000,   0,   0},
-        {1500, 1460, 2000,   0,   0}, {1500, 1540, 2000,   0,   0},
+        {1500, 1100, 1000, 30, 45}, {1500, 1900, 1000, 45, 30},
+        {1500, 1100, 1500, 60, 90}, {1500, 1900, 1500, 90, 60},
+        {1500, 1100, 2000, 90, 100}, {1500, 1900, 2000, 100, 90},
+        {1460, 1280, 1000, 15, 22.5f}, {1540, 1720, 1000, 22.5f, 15},
+        {1460, 1280, 2000, 45, 67.5f}, {1540, 1720, 2000, 67.5f, 45},
+        {1500, 1460, 2000, 0, 0}, {1500, 1540, 2000, 0, 0},
     };
     for (const auto& c : cases) {
-        g.r.ch[kSteeringThrottle] = c.throttle;
+        g.r.ch[kThrottle] = c.throttle;
         g.r.ch[kSteer] = c.steer;
-        g.r.ch[kTurnBoostChannel] = c.boost;
+        g.r.ch[kSpeedKnobChannel] = c.knob;
         g.run(2200);
         TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
         expectSteeringTarget(g, (c.left - c.right) * 0.5f, c.left, c.right, c.left * 10, -c.right * 10);
     }
+#ifdef DRIVE_DRYRUN
+    TEST_ASSERT_TRUE(g.log.has("# DRY W 01 10 20 88 00 02 04 03 E8 FC 7C"));
+    TEST_ASSERT_TRUE(g.t.driveWrites.empty());
+#else
+    TEST_ASSERT_TRUE(g.sawFrame("S2088=1000,-900"));
+#endif
 }
 
-static void test_turn_boost_threshold_and_invalid_ch3_in_strict_safety() {
+static void test_speed_knob_clamps_in_strict_safety() {
     auto cfg = steeringConfig();
     cfg.strictSafety = true;
     Rig g(cfg);
     g.bootOnly();
     g.unlockViaSwitch();
-    g.r.ch[kSteer] = 1000;
-    struct Case { uint16_t raw; bool boost; };
-    const Case cases[] = {{1000, false}, {1899, false}, {1900, true}, {2000, true},
-                          {2001, false}, {1900, true}, {999, false}, {0, false}};
+    g.r.ch[kSteer] = 1100;
+    struct Case { uint16_t raw; int inner, outer; };
+    const Case cases[] = {{0, 30, 45}, {999, 30, 45}, {1000, 30, 45}, {1500, 60, 90},
+                          {2000, 90, 100}, {2001, 90, 100}, {65535, 90, 100}};
     for (const auto& c : cases) {
-        g.r.ch[kTurnBoostChannel] = c.raw;
-        g.run(1200);
+        g.r.ch[kSpeedKnobChannel] = c.raw;
+        g.run(2000);
         TEST_ASSERT_EQUAL(DriveState::ARMED, g.fsm.state());
-        const int inner = c.boost ? -60 : 0;
-        expectSteeringTarget(g, (inner - 60) * 0.5f, inner, 60, inner, -60);
+        expectSteeringTarget(g, (c.inner - c.outer) * 0.5f, c.inner, c.outer, c.inner, -c.outer);
     }
 }
 
-static void test_turn_boost_switch_preserves_the_independent_wheel_slew() {
+static void test_knob_changes_both_arc_targets_but_preserves_slew_and_cap() {
     Rig g(steeringConfig());
     g.d.regs[0x2022] = 10;
     g.bootOnly();
     g.unlockViaSwitch();
-    g.r.ch[kSteer] = 2000;
+    g.r.ch[kSteer] = 1900;
+    g.r.ch[kSpeedKnobChannel] = 1000;
     g.run(1200);
-    expectSteeringTarget(g, 30, 60, 0, 600, 0);
+    expectSteeringTarget(g, 7.5f, 45, 30, 450, -300);
 
-    for (bool boost : {true, false}) {
+    for (bool high : {true, false}) {
         const size_t mark = g.log.lines.size();
-        g.r.ch[kTurnBoostChannel] = boost ? 1900 : 1899;
-        g.run(1200);
+        g.r.ch[kSpeedKnobChannel] = high ? 2000 : 1000;
+        g.run(1300);
         SteeringCommand prev;
         bool sawTransition = false;
         for (size_t i = 0; i < g.log.lines.size(); ++i) {
             SteeringCommand current;
             if (parseSteeringCommand(g.log.lines[i], current) != 8) continue;
+            TEST_ASSERT_INT_WITHIN(1000, 0, current.leftRaw);
+            TEST_ASSERT_INT_WITHIN(1000, 0, current.rightRaw);
             if (i >= mark) {
-                TEST_ASSERT_EQUAL_INT(600, current.leftRaw);
                 const float maxStep = kSlewRpmPerSec * (current.ms - prev.ms) / 100.0f + 1.0f;
+                TEST_ASSERT_FLOAT_WITHIN(maxStep, prev.leftRaw, current.leftRaw);
                 TEST_ASSERT_FLOAT_WITHIN(maxStep, prev.rightRaw, current.rightRaw);
-                if (!sawTransition) TEST_ASSERT_TRUE(current.rightRaw > 0 && current.rightRaw < 600);
+                if (!sawTransition) {
+                    TEST_ASSERT_TRUE(current.leftRaw > 450 && current.leftRaw < 1000);
+                    TEST_ASSERT_TRUE(current.rightRaw < -300 && current.rightRaw > -900);
+                }
                 sawTransition = true;
             }
             prev = current;
         }
         TEST_ASSERT_TRUE(sawTransition);
-        expectSteeringTarget(g, boost ? 60 : 30, 60, boost ? -60 : 0, 600, boost ? 600 : 0);
+        if (high) expectSteeringTarget(g, 5, 100, 90, 1000, -900);
+        else expectSteeringTarget(g, 7.5f, 45, 30, 450, -300);
     }
 }
 
-static void test_turn_boost_logs_edges_once_and_turns_off_on_signal_loss() {
-    for (auto lost : {RemoteStatus::WAITING, RemoteStatus::STALE}) {
+static void test_steer_mode_logs_edges_only_while_armed_and_receiving() {
+    for (auto lost : {RemoteStatus::WAITING, RemoteStatus::STALE, RemoteStatus::RECEIVING}) {
         Rig g(steeringConfig());
         g.bootOnly();
+        g.r.ch[kSteer] = 1900;
+        g.run(200);
+        TEST_ASSERT_EQUAL_INT(0, g.log.count("# STEER MODE"));
+        g.r.ch[kSteer] = 1500;
         g.unlockViaSwitch();
-        TEST_ASSERT_EQUAL_INT(0, g.log.count("# TURN BOOST"));
+        TEST_ASSERT_EQUAL_INT(0, g.log.count("# STEER MODE"));
 
-        g.r.ch[kTurnBoostChannel] = 1900;
+        g.r.ch[kSteer] = 1100;
+        g.r.ch[kSpeedKnobChannel] = 1001;
         g.run(200);
-        g.r.ch[kTurnBoostChannel] = 2000;
-        g.r.ch[kSteeringThrottle] = 1770;
+        TEST_ASSERT_TRUE(g.log.has("# STEER MODE arc ch2=1500 ch4=1100 ch3=1001 L=30.06 ms="));
+        g.r.ch[kSpeedKnobChannel] = 2000;
+        g.r.ch[kSteer] = 1900;
         g.run(200);
-        TEST_ASSERT_EQUAL_INT(1, g.log.count("# TURN BOOST"));
-        TEST_ASSERT_TRUE(g.log.has("# TURN BOOST on ch3=1900"));
+        TEST_ASSERT_EQUAL_INT(1, g.log.count("# STEER MODE"));
 
-        g.r.ch[kTurnBoostChannel] = 2001;
+        g.r.ch[kThrottle] = 1770;
         g.run(200);
-        g.r.ch[kTurnBoostChannel] = 1899;
+        TEST_ASSERT_TRUE(g.log.has("# STEER MODE single ch2=1770 ch4=1900 ch3=2000 L=90.00 ms="));
+        g.r.ch[kSteer] = 1540;
         g.run(200);
-        TEST_ASSERT_EQUAL_INT(2, g.log.count("# TURN BOOST"));
-        TEST_ASSERT_TRUE(g.log.has("# TURN BOOST off ch3=2001"));
+        TEST_ASSERT_TRUE(g.log.has("# STEER MODE off ch2=1770 ch4=1540 ch3=2000 L=90.00 ms="));
+        g.r.ch[kSteer] = 1900;
+        g.run(200);
+        TEST_ASSERT_EQUAL_INT(4, g.log.count("# STEER MODE"));
 
-        g.r.ch[kTurnBoostChannel] = 2000;
-        g.run(200);
         g.r.st = lost;
+        if (lost == RemoteStatus::RECEIVING) g.r.ch[kArm] = 1000;
+        g.r.ch[kThrottle] = 1500;
         g.run(200);
         TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
-        TEST_ASSERT_EQUAL_INT(4, g.log.count("# TURN BOOST"));
-        TEST_ASSERT_TRUE(g.log.has("# TURN BOOST on ch3=2000"));
-        const int disarming = g.log.indexOf(",DISARMING");
-        const int off = g.log.indexOf("# TURN BOOST off ch3=2000");
-        TEST_ASSERT_TRUE(disarming >= 0 && off > disarming);
+        TEST_ASSERT_EQUAL_INT(4, g.log.count("# STEER MODE"));
+        TEST_ASSERT_EQUAL_INT(0, g.log.count("# TURN BOOST"));
     }
 }
 
-static void test_steering_preserves_wheel_ratio_at_limit_and_clamps_ibus_input() {
+static void test_knob_limits_straight_and_single_wheel_throttle() {
     Rig g(steeringConfig());
     g.bootOnly();
     g.unlockViaSwitch();
-    g.r.ch[kSteer] = 2400;  // 超出 CH4 上界時仍只用滿行程
-    g.run(1200);
-    expectSteeringTarget(g, 30, 60, 0, 60, 0);
-    g.r.ch[kSteeringThrottle] = 1586;  // 6 r/min，前進差速限於 6 r/min
-    g.run(900);
-    expectSteeringTarget(g, 6, 12, 0, 12, 0);
-    g.r.ch[kSteeringThrottle] = 2000;
-    g.run(2000);
-    expectSteeringTarget(g, 12, 60, 36, 60, -36);
-    g.r.ch[kSteeringThrottle] = 1000;
+    g.r.ch[kThrottle] = 2000;
+    for (int rpm : {30, 60, 90}) {
+        g.r.ch[kSpeedKnobChannel] = 1000 + 500 * (rpm / 30 - 1);
+        g.r.ch[kSteer] = 1500;
+        g.run(1700);
+        expectSteeringTarget(g, 0, rpm, rpm, rpm, -rpm);
+        g.r.ch[kSteer] = 2400;  // 非 strictSafety 的轉向輸入仍夾在滿偏轉
+        g.run(1700);
+        expectSteeringTarget(g, rpm * 0.5f, rpm, 0, rpm, 0);
+    }
+    g.r.ch[kThrottle] = 1000;
     g.run(3300);
-    expectSteeringTarget(g, -12, -60, -36, -60, 36);
-    g.r.ch[kSteeringThrottle] = g.r.ch[kSteer] = 1500;
+    expectSteeringTarget(g, -45, -90, 0, -90, 0);
+    g.r.ch[kThrottle] = g.r.ch[kSteer] = 1500;
     g.run(1700);
     expectSteeringTarget(g, 0, 0, 0, 0, 0);
 }
@@ -1078,8 +1098,8 @@ static void test_steering_each_wheel_slews_and_holds_its_own_target() {
     g.d.regs[0x2022] = 10;
     g.bootOnly();
     g.unlockViaSwitch();
-    g.r.ch[kSteeringThrottle] = 1770;
-    g.r.ch[kSteer] = 2000;
+    g.r.ch[kThrottle] = 1770;
+    g.r.ch[kSteer] = 1720;
     g.run(1400);
     SteeringCommand prev;
     bool havePrev = false;
@@ -1091,27 +1111,27 @@ static void test_steering_each_wheel_slews_and_holds_its_own_target() {
             const float maxStep = kSlewRpmPerSec * (c.ms - prev.ms) / 100.0f + 1.0f;  // 原始值，含取整誤差
             TEST_ASSERT_FLOAT_WITHIN(maxStep, prev.leftRaw, c.leftRaw);
             TEST_ASSERT_FLOAT_WITHIN(maxStep, prev.rightRaw, c.rightRaw);
-            rightAtTargetFirst |= c.rightRaw == -150 && c.leftRaw > prev.leftRaw && c.leftRaw < 450;
+            rightAtTargetFirst |= c.rightRaw == -150 && c.leftRaw > prev.leftRaw && c.leftRaw < 300;
         }
         prev = c;
         havePrev = true;
     }
     TEST_ASSERT_TRUE(rightAtTargetFirst);
-    expectSteeringTarget(g, 15, 45, 15, 450, -150);
+    expectSteeringTarget(g, 7.5f, 30, 15, 300, -150);
 }
 
-static void test_steering_pivot_to_reverse_changes_targets_but_slews_commands() {
+static void test_steering_arc_to_reverse_changes_targets_but_slews_commands() {
     Rig g(steeringConfig());
     g.d.regs[0x2022] = 10;
     g.bootOnly();
     g.unlockViaSwitch();
     g.r.ch[kSteer] = 1000;
-    g.r.ch[kTurnBoostChannel] = 2000;
-    g.run(1200);
-    expectSteeringTarget(g, -60, -60, 60, -600, -600);
+    g.r.ch[kSpeedKnobChannel] = 2000;
+    g.run(2000);
+    expectSteeringTarget(g, -5, 90, 100, 900, -1000);
     const size_t transition = g.log.lines.size();
-    g.r.ch[kSteeringThrottle] = 1230;
-    g.run(1800);
+    g.r.ch[kThrottle] = 1230;
+    g.run(2600);
 
     SteeringCommand prev;
     bool sawTransition = false;
@@ -1119,8 +1139,8 @@ static void test_steering_pivot_to_reverse_changes_targets_but_slews_commands() 
         SteeringCommand current;
         if (parseSteeringCommand(g.log.lines[i], current) != 8) continue;
         if (i >= transition) {
-            TEST_ASSERT_FLOAT_WITHIN(0.01f, -22.5f, current.leftTarget);
-            TEST_ASSERT_FLOAT_WITHIN(0.01f, -37.5f, current.rightTarget);
+            TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, current.leftTarget);
+            TEST_ASSERT_FLOAT_WITHIN(0.01f, -45.0f, current.rightTarget);
             const float maxStep = kSlewRpmPerSec * (current.ms - prev.ms) / 100.0f + 1.0f;
             TEST_ASSERT_FLOAT_WITHIN(maxStep, prev.leftRaw, current.leftRaw);
             TEST_ASSERT_FLOAT_WITHIN(maxStep, prev.rightRaw, current.rightRaw);
@@ -1130,7 +1150,7 @@ static void test_steering_pivot_to_reverse_changes_targets_but_slews_commands() 
         prev = current;
     }
     TEST_ASSERT_TRUE(sawTransition);
-    expectSteeringTarget(g, 7.5f, -22.5f, -37.5f, -225, 375);
+    expectSteeringTarget(g, 22.5f, 0, -45, 0, 450);
 }
 
 static void test_steering_requires_continuous_overlap_of_both_centered_axes() {
@@ -1141,11 +1161,11 @@ static void test_steering_requires_continuous_overlap_of_both_centered_axes() {
     g.r.ch[kArm] = 2000;
     g.run(600);
     TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
-    g.r.ch[kSteeringThrottle] = 1541;
+    g.r.ch[kThrottle] = 1541;
     g.r.ch[kSteer] = 1460;
     g.run(600);
     TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
-    g.r.ch[kSteeringThrottle] = 1540;
+    g.r.ch[kThrottle] = 1540;
     g.run(450);
     TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
     g.run(100);
@@ -1153,7 +1173,7 @@ static void test_steering_requires_continuous_overlap_of_both_centered_axes() {
 }
 
 static void test_steering_restarts_center_timer_on_brief_excursion_or_signal_loss() {
-    for (int event : {kSteeringThrottle, kSteer, -1, -2}) {
+    for (int event : {kThrottle, kSteer, -1, -2}) {
         Rig g(steeringConfig());
         g.bootOnly();
         g.run(400);
@@ -1175,15 +1195,15 @@ static void test_steering_disarms_with_frozen_ch4_and_with_stale_then_rearms_fro
         Rig g(steeringConfig());
         g.bootOnly();
         g.unlockViaSwitch();
-        g.r.ch[kSteeringThrottle] = 1770;
+        g.r.ch[kThrottle] = 1770;
         g.r.ch[kSteer] = 2000;
         g.run(1800);
-        expectSteeringTarget(g, 15, 45, 15, 45, -15);
+        expectSteeringTarget(g, 15, 30, 0, 30, 0);
         const size_t frameMark = g.t.writes.size();
         const size_t logMark = g.log.lines.size();
         if (stale) g.r.st = RemoteStatus::STALE;
         else g.r.ch[kArm] = 1000;  // CH7 failsafe 生效，CH4 仍保留舊值
-        g.r.ch[kSteeringThrottle] = 1500;
+        g.r.ch[kThrottle] = 1500;
         g.run(1200);
         TEST_ASSERT_EQUAL(DriveState::DISARMED, g.fsm.state());
         TEST_ASSERT_TRUE(g.log.indexOf(",DISARMING", logMark) >= 0);
@@ -1243,19 +1263,23 @@ static void test_steering_logs_append_fields_and_straight_line_keeps_original_fo
             if (commands > 0) {
                 TEST_ASSERT_EQUAL_INT(mixed ? 8 : 5, commands);
                 TEST_ASSERT_EQUAL_UINT(1500, c.throttle);
-                TEST_ASSERT_EQUAL_INT(0, c.rightRaw);  // 關加力且右轉時，右輪維持零速。
-                if (!mixed) TEST_ASSERT_EQUAL_INT(0, c.leftRaw);
+                if (!mixed) {
+                    TEST_ASSERT_EQUAL_INT(0, c.leftRaw);
+                    TEST_ASSERT_EQUAL_INT(0, c.rightRaw);
+                }
                 sawCommand = true;
             }
         }
         TEST_ASSERT_TRUE(sawRemote && sawCommand);
     }
+    // CH4=1623 時右轉比例為 83/360，兩輪向前。D=1，指令取整為左 21、右 −14。
+    expectSteeringTarget(steering, 3.4583f, 20.75f, 13.8333f, 21, -14);
 }
 
-// 超速判斷：方向換成「油門往上為正」後取絕對值，72.0 r/min 邊界不超過、721 超過，任何輪、任何方向都一樣。
+// 超速判斷：方向換成「油門往上為正」後取絕對值，72.0 r/min 邊界不超過、1201 超過，任何輪、任何方向都一樣。
 static void expect_symmetric_overspeed(const FsmConfig& config) {
     struct Case { int16_t velL, velR; };
-    const Case ok[] = {{720, -720}, {-720, 720}, {720, 720}, {-720, -720}};
+    const Case ok[] = {{1200, -1200}, {-1200, 1200}, {1200, 1200}, {-1200, -1200}};
     for (const Case& c : ok) {
         Rig g(config);
         g.bootOnly();
@@ -1263,9 +1287,9 @@ static void expect_symmetric_overspeed(const FsmConfig& config) {
         g.d.actualVelL = c.velL;
         g.d.actualVelR = c.velR;
         g.run(300);
-        TEST_ASSERT_EQUAL_MESSAGE(static_cast<int>(DriveState::ARMED), static_cast<int>(g.fsm.state()), "邊界值 72.0 r/min（上限 60 的 1.2 倍）不得超速");
+        TEST_ASSERT_EQUAL_MESSAGE(static_cast<int>(DriveState::ARMED), static_cast<int>(g.fsm.state()), "邊界值 120.0 r/min（上限 100 的 1.2 倍）不得超速");
     }
-    const Case bad[] = {{721, 0}, {-721, 0}, {0, 721}, {0, -721}};
+    const Case bad[] = {{1201, 0}, {-1201, 0}, {0, 1201}, {0, -1201}};
     for (const Case& c : bad) {
         Rig g(config);
         g.bootOnly();
@@ -1275,7 +1299,7 @@ static void expect_symmetric_overspeed(const FsmConfig& config) {
         g.run(300);
         TEST_ASSERT_EQUAL(DriveState::LATCHED, g.fsm.state());
         TEST_ASSERT_EQUAL(FaultReason::OVERSPEED, g.fsm.faultReason());
-        TEST_ASSERT_EQUAL_UINT32(721, g.fsm.faultDetail());
+        TEST_ASSERT_EQUAL_UINT32(1201, g.fsm.faultDetail());
     }
 }
 static void test_overspeed_is_symmetric_with_real_signs() { expect_symmetric_overspeed(Rig::realConfig()); }
@@ -1436,13 +1460,13 @@ void run_fsm_tests() {
     RUN_TEST(test_real_signs_write_right_wheel_reversed);
     RUN_TEST(test_real_signs_normalize_feedback_in_d_lines);
     RUN_TEST(test_steering_maps_deadband_and_turns_both_ways_in_forward_and_reverse);
-    RUN_TEST(test_turn_boost_in_place_left_right_full_and_half_throw);
-    RUN_TEST(test_turn_boost_threshold_and_invalid_ch3_in_strict_safety);
-    RUN_TEST(test_turn_boost_switch_preserves_the_independent_wheel_slew);
-    RUN_TEST(test_turn_boost_logs_edges_once_and_turns_off_on_signal_loss);
-    RUN_TEST(test_steering_preserves_wheel_ratio_at_limit_and_clamps_ibus_input);
+    RUN_TEST(test_arc_turns_mirror_at_full_and_half_throw_and_cap_each_wheel);
+    RUN_TEST(test_speed_knob_clamps_in_strict_safety);
+    RUN_TEST(test_knob_changes_both_arc_targets_but_preserves_slew_and_cap);
+    RUN_TEST(test_steer_mode_logs_edges_only_while_armed_and_receiving);
+    RUN_TEST(test_knob_limits_straight_and_single_wheel_throttle);
     RUN_TEST(test_steering_each_wheel_slews_and_holds_its_own_target);
-    RUN_TEST(test_steering_pivot_to_reverse_changes_targets_but_slews_commands);
+    RUN_TEST(test_steering_arc_to_reverse_changes_targets_but_slews_commands);
     RUN_TEST(test_steering_requires_continuous_overlap_of_both_centered_axes);
     RUN_TEST(test_steering_restarts_center_timer_on_brief_excursion_or_signal_loss);
     RUN_TEST(test_steering_disarms_with_frozen_ch4_and_with_stale_then_rearms_from_zero);

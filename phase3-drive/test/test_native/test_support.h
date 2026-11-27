@@ -50,7 +50,7 @@ public:
     uint32_t frameCount() override { return frames; }
 };
 
-constexpr int kThrottle = 2;
+constexpr int kThrottle = 1;
 constexpr int kArm = 4;
 
 // 一個很小的 ZLAC8015D 模擬：能回應讀取、FC 0x06、FC 0x10，並可注入各種故障。
