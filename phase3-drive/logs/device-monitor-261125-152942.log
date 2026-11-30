@@ -1,0 +1,42 @@
+# T,ms,slave,fc,addr,count,status,attempts,rtt_ms,values | D,ms,name,value,unit | S,ms,state
+S,594,BOOT
+T,604,01,03,20A0,1,OK,1,5,20A0=65C9
+D,604,sw_version,26057,raw
+T,613,01,10,2088,2,OK,1,4,2088=0000;2089=0000
+T,622,01,06,200E,1,OK,1,5,200E=0007
+T,631,01,03,20A2,1,OK,1,5,20A2=0000
+D,631,motor_state_L,0,state
+D,631,motor_state_R,0,state
+# BOOT STOP confirmed 20A2h=0000
+T,640,01,03,2022,1,OK,1,5,2022=0001
+D,640,speed_resolution,1,div
+T,649,01,03,2008,1,OK,1,5,2008=03E8
+D,649,max_rpm,1000,r/min
+T,658,01,03,2000,1,OK,1,5,2000=0000
+D,658,comm_offline_ms,0,ms
+T,667,01,03,200F,1,OK,1,5,200F=0001
+D,667,sync_flag,1,flag
+T,676,01,03,2007,1,OK,1,5,2007=0000
+D,676,power_on_lock_mode,0,mode
+T,685,01,03,2011,1,OK,1,5,2011=0005
+D,685,quick_stop_code,5,code
+T,694,01,03,2023,1,OK,1,5,2023=0000
+D,694,overspeed_check,0,flag
+T,703,01,06,2000,1,OK,1,5,2000=01F4
+T,712,01,03,2000,1,OK,1,5,2000=01F4
+D,712,comm_offline_ms,500,ms
+T,721,01,03,20A5,2,OK,1,5,20A5=0000;20A6=0000
+D,721,error_code_L,0,bits
+D,721,error_code_R,0,bits
+T,730,01,03,20A2,1,OK,1,5,20A2=0000
+D,730,motor_state_L,0,state
+D,730,motor_state_R,0,state
+S,730,DISARMED
+R,1566,RECEIVING,0,0,1504,1000,1501
+R,2566,RECEIVING,3,1000,1504,1000,1501
+R,3566,RECEIVING,2,2000,1504,1000,1501
+R,4566,RECEIVING,1,3000,1504,1000,1501
+R,5566,RECEIVING,0,255,1504,1000,1501
+# T2 stale_seen=0 frame_age_ms=5 values_unchanged_ms=283
+R,6566,RECEIVING,7,1255,1504,1000,1501
+R,7566,RECEIVING,6,661,1504,1000,1501
