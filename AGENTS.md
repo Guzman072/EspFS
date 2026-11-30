@@ -56,6 +56,9 @@
     - `PROJECT.md` 改了哪幾節（沒改就寫「未改」）。
     - 需要使用者確認或決定的事。
 
+## 資料夾與 worktree
+32. 不得在專案資料夾以外建立任何資料夾，包括 git worktree。需要平行開發時優先用分支切換；真的需要 worktree，放在專案內的 `.worktrees/`，並加進 `.gitignore`（使用者 2026-11-30 指示）。
+
 ## 參考位置（非規則）
 - 設計與停止條件：`phase3-drive/DESIGN.md`、`phase2-modbus/DESIGN.md`。
 - 實測紀錄：`docs/TESTLOG.md`；暫存器與 CRC：`docs/REGISTERS.md`；手冊清單與頁碼寫法：`docs/MANUALS.md`（PDF 只在本機，不提交）。
