@@ -27,7 +27,7 @@
 17. 新增位址或放寬範圍，須先更新 `PROJECT.md` 並經使用者確認。
 
 ## 不得自行更動
-18. 速度上限 `kSpeedLimitRpm`（目前 90 r/min，編譯期 ≤100）、超速倍率 `kOverspeedFactor`（1.2）、左右符號 `kLeftSign`／`kRightSign`（右輪 −1）：須使用者明確同意。
+18. 速度上限 `kSpeedLimitRpm`（目前值以 `phase3-drive/lib/drive_ctl/drive_config.h` 為準：2026-11-30 的 `main` 為 60 r/min；`feat/steer-modes` 經使用者 2026-11-27 授權為 100 r/min；編譯期 ≤100）、超速倍率 `kOverspeedFactor`（1.2）、左右符號 `kLeftSign`／`kRightSign`（右輪 −1）：須使用者明確同意。
 19. `platformio.ini` 的 `live`／`dryrun` 旗標（`DRIVE_LIVE`、`FAILSAFE_VERIFIED` 等）及其靜態測試：須使用者明確同意。
 20. 使用者劃定不做：位置／轉矩模式、存檔（不寫 2010h）、修改驅動參數、自動清故障。
 
@@ -46,7 +46,7 @@
 27. 只能開分支與 PR；**不得 push 到 `main`、不得 merge**。
 28. 不得修改速度上限、超速倍率、左右符號、寫入白名單（規則 16），以及 `live`／`dryrun` 旗標（規則 19）；即使只是提議，也只能寫在 PR 說明裡，不得改檔。
 29. 不得要求或安排燒錄、上電、啟動馬達。
-30. Notion 只能新增實測紀錄、更新任務狀態、更新 EspFS 頁的『最後同步』，不得刪除或改寫其他內容。
+30. **Notion 只由 Claude.ai 網頁對話更新（使用者 2026-11-30 決定）**；無人值守代理與 Codex 不寫 Notion，只在 repo 提交紀錄，由使用者把回報貼到 Claude.ai 後由 Claude 寫入。Claude 寫入時只能新增實測紀錄、更新任務狀態、更新 EspFS 頁的『最後同步』，不得刪除或改寫其他內容；未合併進 `main` 的實測可先記錄，須標明分支與 commit，『最後同步』仍只在 PR 合併進 `main` 後更新。舊句（歷史，2026-11-30 以前）：「Notion 只能新增實測紀錄、更新任務狀態、更新 EspFS 頁的『最後同步』，不得刪除或改寫其他內容。」
 
 ## 回報格式（每次工作結束必附）
 31. 每次工作結束的回報必須包含：
