@@ -29,6 +29,20 @@ static void test_all_registers_in_table_are_in_whitelist() {
     for (size_t i = 0; i < registerCount(); ++i)
         TEST_ASSERT_TRUE(rangeAllowed(registerAt(i).addr, 1));
 }
+static void test_motor_settings_whitelist_is_exact() {
+    for (uint16_t addr = 0x202F; addr <= 0x207A; ++addr) {
+        const bool expected = addr == 0x2030 || (addr >= 0x2032 && addr <= 0x2035) ||
+                              addr == 0x2060 || (addr >= 0x2062 && addr <= 0x2065);
+        TEST_ASSERT_EQUAL(expected, rangeAllowed(addr, 1));
+        TEST_ASSERT_EQUAL(expected, findRegister(addr) != nullptr);
+    }
+    TEST_ASSERT_TRUE(rangeAllowed(0x2032, 4));
+    TEST_ASSERT_TRUE(rangeAllowed(0x2062, 4));
+    TEST_ASSERT_FALSE(rangeAllowed(0x2030, 2));  // 含 2031h
+    TEST_ASSERT_FALSE(rangeAllowed(0x2060, 2));  // 含 2061h
+    TEST_ASSERT_FALSE(rangeAllowed(0x2032, 5));
+    TEST_ASSERT_FALSE(rangeAllowed(0x2062, 5));
+}
 static void test_table_names() {
     TEST_ASSERT_EQUAL_STRING("dc_voltage", findRegister(0x20A1)->name);
     TEST_ASSERT_EQUAL_STRING("node_id", findRegister(0x2001)->name);
@@ -124,6 +138,7 @@ void run_registers_tests() {
     RUN_TEST(test_range_rejected);
     RUN_TEST(test_every_whitelisted_address_has_an_entry);
     RUN_TEST(test_all_registers_in_table_are_in_whitelist);
+    RUN_TEST(test_motor_settings_whitelist_is_exact);
     RUN_TEST(test_table_names);
     RUN_TEST(test_decode_voltage);
     RUN_TEST(test_decode_velocity_manual_example);

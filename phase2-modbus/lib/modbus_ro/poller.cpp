@@ -8,6 +8,8 @@ constexpr PollBlock kProbeBlock = {0x20A0, 1};
 constexpr PollBlock kIdentityBlocks[] = {{0x2001, 2}, {0x2000, 1}};
 // 預設輪詢區塊（B5、B6）：單次最多 4 個，在確認單次上限（待確認項目 8）之前保守使用。
 constexpr PollBlock kDefaultPlan[] = {{0x20A1, 1}, {0x20A2, 3}, {0x20A5, 2}, {0x20A7, 4}, {0x20AB, 4}};
+// V4 左右各讀編碼器線數與四個電流／過載設定，跳過 Hall 偏移。
+constexpr PollBlock kMotorSettingsPlan[] = {{0x2030, 1}, {0x2032, 4}, {0x2060, 1}, {0x2062, 4}};
 constexpr size_t kDecodedMax = 8;
 }  // namespace
 
@@ -24,6 +26,7 @@ const char* pollStateName(PollState s) {
         case PollState::PROBE: return "PROBE";
         case PollState::POLLING: return "POLLING";
         case PollState::LATCHED: return "LATCHED";
+        case PollState::COMPLETE: return "COMPLETE";
     }
     return "UNKNOWN";
 }
@@ -98,6 +101,24 @@ void Poller::doPoll() {
     ++cycles_;
 }
 
+void Poller::readMotorSettings() {
+    if (state_ != PollState::BOOT) return;
+
+    out_.line(headerLine());
+    setState(PollState::BOOT);
+    slave_ = 1;
+    setState(PollState::POLLING);
+    for (const PollBlock& block : kMotorSettingsPlan) {
+        const Status status = transact(slave_, block.addr, block.count);
+        if (status != Status::OK) {
+            enterLatched(status);
+            return;
+        }
+    }
+    ++cycles_;
+    setState(PollState::COMPLETE);
+}
+
 void Poller::step() {
     switch (state_) {
         case PollState::BOOT: {
@@ -110,6 +131,7 @@ void Poller::step() {
         }
         case PollState::PROBE: doProbe(); break;
         case PollState::POLLING: doPoll(); break;
-        case PollState::LATCHED: break;
+        case PollState::LATCHED:
+        case PollState::COMPLETE: break;
     }
 }
