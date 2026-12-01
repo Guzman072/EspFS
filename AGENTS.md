@@ -1,6 +1,6 @@
 # EspFS 規則（唯一規則檔；Codex、Claude 與其他代理共用）
 
-> **這是本專案唯一的規則檔**。`CLAUDE.md` 只以 `@AGENTS.md` 匯入本檔，另加 Claude 專用說明；不依賴 repo 以外的任何規則檔。
+> **這是本專案唯一的規則檔**。`CLAUDE.md` 只以 `@AGENTS.md` 匯入本檔，另加 Claude 專用說明。規則 15、32 的內容改由使用者全域規則 `~/.codex/AGENTS.md` 提供（Codex 自動載入；Claude 經 `~/.claude/CLAUDE.md` 匯入），本檔只保留編號與指向。
 > **規則編號固定，使用者以編號溝通**：1–8 是使用者個人全域工作原則的編號（不在本 repo），本檔從 9 起；**規則 9–12 與原 `CLAUDE.md` 規則 9–12 同號同義**；之後新增的規則接在最後，不重排既有編號。
 > 語言：繁體中文；技術名詞與程式識別字保留原文。
 
@@ -15,7 +15,7 @@
 ## 燒錄、編譯與需先同意的操作
 13. 燒錄、啟動馬達同樣適用規則 10：先停下來向使用者確認；燒錄與上電由使用者操作，代理只提供指令。
 14. 只有使用者明確要求時才編譯 `live` 環境。
-15. 需先徵得使用者同意的操作：部署到外部服務或雲端、需要帳號／token／密碼、使用 sudo 或修改系統設定、任何無法復原的操作。
+15. 需先徵得使用者同意的操作：見 `~/.codex/AGENTS.md` B-1（編號保留，內容不變，只是移到全域；使用者 2026-12-01 決定）。
 
 ## 寫入白名單與黑名單（只限 Slave ID 1；細節見 `phase3-drive/DESIGN.md` §2）
 16. 允許的寫入只有下列四項，其餘一律禁止：
@@ -46,7 +46,7 @@
 27. 只能開分支與 PR；**不得 push 到 `main`、不得 merge**。
 28. 不得修改速度上限、超速倍率、左右符號、寫入白名單（規則 16），以及 `live`／`dryrun` 旗標（規則 19）；即使只是提議，也只能寫在 PR 說明裡，不得改檔。
 29. 不得要求或安排燒錄、上電、啟動馬達。
-30. **Notion 只由 Claude.ai 網頁對話更新（使用者 2026-11-30 決定）**；無人值守代理與 Codex 不寫 Notion，只在 repo 提交紀錄，由使用者把回報貼到 Claude.ai 後由 Claude 寫入。Claude 寫入時只能新增實測紀錄、更新任務狀態、更新 EspFS 頁的『最後同步』，不得刪除或改寫其他內容；未合併進 `main` 的實測可先記錄，須標明分支與 commit，『最後同步』仍只在 PR 合併進 `main` 後更新。舊句（歷史，2026-11-30 以前）：「Notion 只能新增實測紀錄、更新任務狀態、更新 EspFS 頁的『最後同步』，不得刪除或改寫其他內容。」
+30. **Notion 只由 Claude.ai 網頁對話更新（使用者 2026-11-30 決定）**；無人值守代理與 Codex 不寫 Notion，只在 repo 提交紀錄，由使用者把回報貼到 Claude.ai 後由 Claude 寫入。Claude 寫入時只能新增實測紀錄、更新任務狀態、更新 EspFS 頁的『最後同步』，不得刪除或改寫其他內容；未合併進 `main` 的實測可先記錄，須標明分支與 commit，『最後同步』仍只在 PR 合併進 `main` 後更新。例外：Grok PM（夜間排程）只能修改 Notion『Nightly Backlog』的 Status 欄位，其餘一律不寫（使用者 2026-12-01 決定）。舊句（歷史，2026-11-30 以前）：「Notion 只能新增實測紀錄、更新任務狀態、更新 EspFS 頁的『最後同步』，不得刪除或改寫其他內容。」
 
 ## 回報格式（每次工作結束必附）
 31. 每次工作結束的回報必須包含：
@@ -57,9 +57,10 @@
     - 需要使用者確認或決定的事。
 
 ## 資料夾與 worktree
-32. 不得在專案資料夾以外建立任何資料夾，包括 git worktree。需要平行開發時優先用分支切換；真的需要 worktree，放在專案內的 `.worktrees/`，並加進 `.gitignore`（使用者 2026-11-30 指示）。
+32. 資料夾與 worktree：見 `~/.codex/AGENTS.md` B-2（編號保留，內容不變，只是移到全域；原指示 2026-11-30，2026-12-01 移到全域）。
 
 ## 參考位置（非規則）
+- 程序（skill）：`pr-flow`、`bench-test-guided`（`~/.claude/skills/`）；`record-test-result`（本 repo `.claude/skills/record-test-result/SKILL.md`）。
 - 設計與停止條件：`phase3-drive/DESIGN.md`、`phase2-modbus/DESIGN.md`。
 - 實測紀錄：`docs/TESTLOG.md`；暫存器與 CRC：`docs/REGISTERS.md`；手冊清單與頁碼寫法：`docs/MANUALS.md`（PDF 只在本機，不提交）。
 - 程式碼結構圖（本機產生、不提交；沒有就用 `graphify update .` 重建，只解析程式碼、不呼叫模型）：`graphify-out/GRAPH_REPORT.md`。
